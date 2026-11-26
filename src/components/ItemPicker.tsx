@@ -17,7 +17,7 @@ interface Props {
 }
 
 /**
- * Type a code (or color, size…) and pick the exact item from the matches.
+ * Type a code (or color…) and pick the exact item from the matches.
  * Shows quantity on hand next to each match.
  */
 export function ItemPicker({ onPick, placeholder = 'Type a code, e.g. 123', addedIds, autoFocus, label }: Props) {

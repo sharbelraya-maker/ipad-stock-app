@@ -149,8 +149,8 @@ function BackupCard() {
     try {
       const items = await allItems();
       const csv = toCSV(
-        ['code', 'color', 'size', 'description', 'cost_price', 'selling_price', 'qty_on_hand', 'cost_value', 'selling_value', 'updated_at'],
-        items.map((i) => [i.code, i.color, i.size, i.description, i.cost_price.toFixed(2), i.selling_price.toFixed(2), i.qty_on_hand,
+        ['code', 'color', 'description', 'cost_price', 'selling_price', 'qty_on_hand', 'cost_value', 'selling_value', 'updated_at'],
+        items.map((i) => [i.code, i.color, i.description, i.cost_price.toFixed(2), i.selling_price.toFixed(2), i.qty_on_hand,
           (i.qty_on_hand * i.cost_price).toFixed(2), (i.qty_on_hand * i.selling_price).toFixed(2), i.updated_at]),
       );
       await done(await saveFile(csv, `stock_${stamp()}.csv`, 'text/csv'));
@@ -167,9 +167,9 @@ function BackupCard() {
       const lines = await allMovementLines();
       lines.sort((a, b) => (a.movements?.number ?? 0) - (b.movements?.number ?? 0));
       const csv = toCSV(
-        ['movement_no', 'date', 'type', 'shop', 'note', 'voided', 'code', 'color', 'size', 'quantity', 'counted_qty', 'qty_before', 'qty_after', 'cost_price', 'selling_price'],
+        ['movement_no', 'date', 'type', 'shop', 'note', 'voided', 'code', 'color', 'quantity', 'counted_qty', 'qty_before', 'qty_after', 'cost_price', 'selling_price'],
         lines.map((l) => [l.movements?.number, l.movements?.date, l.movements ? MOVEMENT_LABELS[l.movements.type] : '', l.movements?.shops?.name ?? '',
-          l.movements?.note ?? '', l.movements?.voided_at ? 'yes' : '', l.items?.code, l.items?.color, l.items?.size, l.quantity, l.counted_qty ?? '',
+          l.movements?.note ?? '', l.movements?.voided_at ? 'yes' : '', l.items?.code, l.items?.color, l.quantity, l.counted_qty ?? '',
           l.qty_before, l.qty_after, Number(l.cost_price).toFixed(2), Number(l.selling_price).toFixed(2)]),
       );
       await done(await saveFile(csv, `movements_${stamp()}.csv`, 'text/csv'));

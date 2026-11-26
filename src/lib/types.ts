@@ -1,10 +1,15 @@
-export type MovementType = 'STOCK_IN' | 'TRANSFER_OUT' | 'RECEIVE_BACK' | 'ADJUSTMENT';
+export type MovementType = 'STOCK_IN' | 'TRANSFER_OUT' | 'RECEIVE_BACK' | 'ADJUSTMENT' | 'ITEM_EDIT';
+/** Movement types entered on the Transfer / Receive / Adjust > Count screens. */
+export type EditorType = Exclude<MovementType, 'ITEM_EDIT'>;
+
+export type ChangeField = 'code' | 'color' | 'description' | 'cost_price' | 'selling_price';
+/** What an ITEM_EDIT changed: old and new value per field. */
+export type ItemChanges = Partial<Record<ChangeField, { old: string | number; new: string | number }>>;
 
 export interface Item {
   id: string;
   code: string;
   color: string;
-  size: string;
   description: string;
   cost_price: number;
   selling_price: number;
@@ -34,6 +39,9 @@ export interface MovementListRow {
   total_selling: number;
   voided_at: string | null;
   created_at: string;
+  changes: ItemChanges | null;
+  /** ITEM_EDIT only: the item's current name */
+  item_label: string | null;
 }
 
 export interface MovementLine {
@@ -45,7 +53,7 @@ export interface MovementLine {
   qty_after: number;
   cost_price: number;
   selling_price: number;
-  items: Pick<Item, 'code' | 'color' | 'size'> | null;
+  items: Pick<Item, 'code' | 'color'> | null;
 }
 
 export interface MovementDetail {
@@ -62,6 +70,7 @@ export interface MovementDetail {
   voided_at: string | null;
   void_reason: string | null;
   created_at: string;
+  changes: ItemChanges | null;
   shops: { name: string } | null;
   movement_lines: MovementLine[];
 }
@@ -81,6 +90,7 @@ export interface ItemMovementRow {
   cost_price: number;
   selling_price: number;
   created_at: string;
+  changes: ItemChanges | null;
 }
 
 export interface StockTotals {
@@ -92,8 +102,6 @@ export interface StockTotals {
 
 export interface FilterOptions {
   colors: string[];
-  sizes: string[];
-  has_no_size: boolean;
 }
 
 export type ItemSort = 'code' | 'qty_desc' | 'qty_asc' | 'updated';
@@ -103,4 +111,5 @@ export const MOVEMENT_LABELS: Record<MovementType, string> = {
   TRANSFER_OUT: 'Transfer out',
   RECEIVE_BACK: 'Received back',
   ADJUSTMENT: 'Adjustment',
+  ITEM_EDIT: 'Item edited',
 };

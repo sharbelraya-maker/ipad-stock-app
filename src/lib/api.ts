@@ -4,14 +4,13 @@ import type {
   FilterOptions, Item, ItemMovementRow, ItemSort, MovementDetail, MovementListRow, MovementType, Shop, StockTotals,
 } from './types';
 
-const ITEM_COLS = 'id, code, color, size, description, cost_price, selling_price, qty_on_hand, created_at, updated_at';
+const ITEM_COLS = 'id, code, color, description, cost_price, selling_price, qty_on_hand, created_at, updated_at';
 
 function normItem(r: Record<string, unknown>): Item {
   return {
     id: r.id as string,
     code: r.code as string,
     color: r.color as string,
-    size: (r.size as string) ?? '',
     description: (r.description as string) ?? '',
     cost_price: Number(r.cost_price),
     selling_price: Number(r.selling_price),
@@ -28,7 +27,6 @@ const exact = (s: string) => s.replace(/[\\%_]/g, (c) => '\\' + c);
 export interface ItemQuery {
   search?: string;
   color?: string | null;
-  size?: string | null; // '__none__' = items without a size
   sort?: ItemSort;
 }
 
@@ -37,7 +35,6 @@ export async function searchItems(q: ItemQuery, limit = 60, offset = 0): Promise
     supabase.rpc('search_items', {
       p_search: q.search?.trim() || null,
       p_color: q.color || null,
-      p_size: q.size || null,
       p_sort: q.sort ?? 'code',
       p_limit: limit,
       p_offset: offset,
@@ -48,7 +45,7 @@ export async function searchItems(q: ItemQuery, limit = 60, offset = 0): Promise
 
 export async function stockTotals(q: ItemQuery): Promise<StockTotals> {
   const rows = (await run(
-    supabase.rpc('stock_totals', { p_search: q.search?.trim() || null, p_color: q.color || null, p_size: q.size || null }),
+    supabase.rpc('stock_totals', { p_search: q.search?.trim() || null, p_color: q.color || null }),
   )) as Record<string, unknown>[];
   const r = rows?.[0] ?? {};
   return {
@@ -61,7 +58,7 @@ export async function stockTotals(q: ItemQuery): Promise<StockTotals> {
 
 export async function filterOptions(): Promise<FilterOptions> {
   const r = (await run(supabase.rpc('item_filter_options'))) as FilterOptions | null;
-  return r ?? { colors: [], sizes: [], has_no_size: false };
+  return r ?? { colors: [] };
 }
 
 export async function getItem(id: string): Promise<Item | null> {
@@ -79,14 +76,13 @@ export async function getItemsByIds(ids: string[]): Promise<Item[]> {
   return out;
 }
 
-export async function findItem(code: string, color: string, size: string): Promise<Item | null> {
+export async function findItem(code: string, color: string): Promise<Item | null> {
   const r = await run(
     supabase
       .from('items')
       .select(ITEM_COLS)
       .ilike('code', exact(code.trim()))
       .ilike('color', exact(color.trim()))
-      .ilike('size', exact(size.trim()))
       .limit(1),
   );
   const rows = (r as Record<string, unknown>[]) ?? [];
@@ -96,7 +92,6 @@ export async function findItem(code: string, color: string, size: string): Promi
 export interface NewItem {
   code: string;
   color: string;
-  size: string;
   description: string;
   cost_price: number;
   selling_price: number;
@@ -109,7 +104,6 @@ export async function createItem(i: NewItem): Promise<string> {
     supabase.rpc('create_item', {
       p_code: i.code,
       p_color: i.color,
-      p_size: i.size,
       p_description: i.description,
       p_cost: i.cost_price,
       p_selling: i.selling_price,
@@ -119,16 +113,62 @@ export async function createItem(i: NewItem): Promise<string> {
   )) as string;
 }
 
-export async function updateItem(
-  id: string,
-  patch: Pick<Item, 'code' | 'color' | 'size' | 'description' | 'cost_price' | 'selling_price'>,
-): Promise<Item> {
-  const r = await run(supabase.from('items').update(patch).eq('id', id).select(ITEM_COLS).single());
-  return normItem(r as Record<string, unknown>);
+export interface SupplierDelivery {
+  code: string;
+  color: string;
+  description: string;
+  cost_price: number;
+  selling_price: number;
+  qty: number;
+  note: string;
+  date: string;
+  clientRef: string;
 }
 
-export async function deleteItem(id: string): Promise<void> {
-  await run(supabase.from('items').delete().eq('id', id));
+/** Add item screen: creates the item if new (or updates its prices) and adds the pieces to stock. */
+export async function receiveFromSupplier(d: SupplierDelivery) {
+  return (await run(
+    supabase.rpc('receive_from_supplier', {
+      p_code: d.code,
+      p_color: d.color,
+      p_description: d.description,
+      p_cost: d.cost_price,
+      p_selling: d.selling_price,
+      p_qty: d.qty,
+      p_note: d.note,
+      p_date: d.date,
+      p_client_ref: d.clientRef,
+    }),
+  )) as { item_id: string; movement_id: string; created: boolean; qty_before: number; qty_after: number; repeated: boolean };
+}
+
+export interface ItemEdit {
+  itemId: string;
+  code: string;
+  color: string;
+  description: string;
+  cost_price: number;
+  selling_price: number;
+  reason: string;
+  date: string;
+  clientRef: string;
+}
+
+/** Adjust > Item details: saves the new details and logs an "Item edited" entry in History. */
+export async function editItem(e: ItemEdit): Promise<string> {
+  return (await run(
+    supabase.rpc('edit_item', {
+      p_item_id: e.itemId,
+      p_code: e.code,
+      p_color: e.color,
+      p_description: e.description,
+      p_cost: e.cost_price,
+      p_selling: e.selling_price,
+      p_reason: e.reason,
+      p_date: e.date,
+      p_client_ref: e.clientRef,
+    }),
+  )) as string;
 }
 
 export async function itemMovements(itemId: string, limit = 50, offset = 0): Promise<ItemMovementRow[]> {
@@ -141,7 +181,7 @@ export async function allItems(onProgress?: (n: number) => void): Promise<Item[]
   const out: Item[] = [];
   for (let from = 0; ; from += 1000) {
     const rows = (await run(
-      supabase.from('items').select(ITEM_COLS).order('code').order('color').order('size').order('id').range(from, from + 999),
+      supabase.from('items').select(ITEM_COLS).order('code').order('color').order('id').range(from, from + 999),
     )) as Record<string, unknown>[];
     out.push(...rows.map(normItem));
     onProgress?.(out.length);
@@ -209,7 +249,7 @@ export async function getMovement(id: string): Promise<MovementDetail | null> {
     supabase
       .from('movements')
       .select(
-        'id, number, type, shop_id, date, note, line_count, total_qty, total_cost, total_selling, voided_at, void_reason, created_at, shops(name), movement_lines(id, item_id, quantity, counted_qty, qty_before, qty_after, cost_price, selling_price, items(code, color, size))',
+        'id, number, type, shop_id, date, note, line_count, total_qty, total_cost, total_selling, voided_at, void_reason, created_at, changes, shops(name), movement_lines(id, item_id, quantity, counted_qty, qty_before, qty_after, cost_price, selling_price, items(code, color))',
       )
       .eq('id', id)
       .maybeSingle(),
@@ -223,14 +263,14 @@ export async function allMovementLines(onProgress?: (n: number) => void) {
     quantity: number; counted_qty: number | null; qty_before: number; qty_after: number;
     cost_price: number; selling_price: number;
     movements: { number: number; type: MovementType; date: string; note: string; voided_at: string | null; shops: { name: string } | null } | null;
-    items: { code: string; color: string; size: string } | null;
+    items: { code: string; color: string } | null;
   };
   const out: Row[] = [];
   for (let from = 0; ; from += 1000) {
     const rows = (await run(
       supabase
         .from('movement_lines')
-        .select('id, quantity, counted_qty, qty_before, qty_after, cost_price, selling_price, movements(number, type, date, note, voided_at, shops(name)), items(code, color, size)')
+        .select('id, quantity, counted_qty, qty_before, qty_after, cost_price, selling_price, movements(number, type, date, note, voided_at, shops(name)), items(code, color)')
         .order('created_at')
         .order('id')
         .range(from, from + 999),
@@ -268,7 +308,6 @@ export async function updateShop(id: string, patch: Partial<Pick<Shop, 'name' | 
 export interface ImportRow {
   code: string;
   color: string;
-  size: string;
   description: string;
   cost_price: number;
   selling_price: number;

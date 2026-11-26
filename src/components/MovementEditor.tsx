@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { createMovement, getItem, getItemsByIds, listShops } from '@/lib/api';
 import { formatDate, itemLabel, money, num, todayISO } from '@/lib/format';
 import { loadLocal, newId, removeLocal, saveLocal } from '@/lib/files';
-import type { Item, MovementType, Shop } from '@/lib/types';
+import type { EditorType, Item, Shop } from '@/lib/types';
 import { PageHeader } from './AppShell';
 import { Select } from './Select';
 import { ItemPicker } from './ItemPicker';
@@ -27,7 +27,7 @@ interface Draft {
   lines: Line[];
 }
 
-const COPY: Record<MovementType, { title: string; subtitle: string; confirm: string; done: string; qtyLabel: string }> = {
+const COPY: Record<EditorType, { title: string; subtitle: string; confirm: string; done: string; qtyLabel: string }> = {
   TRANSFER_OUT: { title: 'Transfer out', subtitle: 'Send items from the main stock to a shop. Stock goes down.', confirm: 'Confirm transfer', done: 'Transfer saved', qtyLabel: 'Qty to send' },
   RECEIVE_BACK: { title: 'Receive back', subtitle: 'Items coming back from a shop. Stock goes up.', confirm: 'Confirm receive', done: 'Receive saved', qtyLabel: 'Qty received' },
   STOCK_IN: { title: 'Stock in', subtitle: 'New delivery into the main stock. Stock goes up.', confirm: 'Confirm stock in', done: 'Stock in saved', qtyLabel: 'Qty in' },
@@ -36,7 +36,7 @@ const COPY: Record<MovementType, { title: string; subtitle: string; confirm: str
 
 const blankDraft = (): Draft => ({ clientRef: newId(), shopId: null, date: todayISO(), note: '', lines: [] });
 
-export function MovementEditor({ type }: { type: MovementType }) {
+export function MovementEditor({ type, tabs }: { type: EditorType; tabs?: React.ReactNode }) {
   const toast = useToast();
   const confirm = useConfirm();
   const params = useSearchParams();
@@ -92,7 +92,7 @@ export function MovementEditor({ type }: { type: MovementType }) {
   );
 
   // Opened from an item ("Transfer" button on the item screen) or from Add item
-  // ("Stock in these items"): add those items to the list.
+  // (?items=a,b,c): add those items to the list.
   useEffect(() => {
     if (!loaded || handledParam.current) return;
     handledParam.current = true;
@@ -299,6 +299,7 @@ export function MovementEditor({ type }: { type: MovementType }) {
         subtitle={copy.subtitle}
         actions={draft.lines.length > 0 ? <button className="btn btn-secondary" onClick={clearAll}><Icon name="trash" size={18} /> Clear</button> : undefined}
       />
+      {tabs}
 
       <div className={`card mb-4 grid grid-cols-1 gap-4 p-5 ${needsShop ? 'sm:grid-cols-[1.2fr_0.8fr_1.5fr]' : 'sm:grid-cols-[0.8fr_2fr]'}`}>
         {needsShop && (
@@ -310,7 +311,7 @@ export function MovementEditor({ type }: { type: MovementType }) {
               </>
             ) : (
               <Select
-                label="Shop"
+                label={type === 'RECEIVE_BACK' ? 'From shop' : 'To shop'}
                 value={draft.shopId}
                 onChange={(v) => setDraft((d) => ({ ...d, shopId: v }))}
                 options={activeShops.map((s) => ({ value: s.id, label: s.name, hint: s.active ? undefined : 'inactive' }))}
@@ -346,7 +347,7 @@ export function MovementEditor({ type }: { type: MovementType }) {
       <div className="card mb-4 overflow-hidden">
         {rows.length === 0 ? (
           <Empty icon={type === 'TRANSFER_OUT' ? 'out' : type === 'RECEIVE_BACK' ? 'back' : type === 'STOCK_IN' ? 'in' : 'adjust'} title="No items yet">
-            Type a code above and tap the right color and size.
+            Type a code above and tap the right color.
           </Empty>
         ) : (
           <ul className="divide-y divide-line">

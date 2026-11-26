@@ -27,12 +27,11 @@ begin
   on conflict do nothing;
   select array_agg(id order by name) into v_shops from public.shops where owner_id = v_uid and name like 'Test Shop %';
 
-  -- Items: 10 colors per code, sizes vary by code
-  insert into public.items (owner_id, code, color, size, description, cost_price, selling_price)
+  -- Items: 500 codes x 10 colors
+  insert into public.items (owner_id, code, color, description, cost_price, selling_price)
   select v_uid,
          (10000 + (g - 1) / 10)::text,
          (array['black','white','navy','red','beige','grey','olive','brown','pink','blue'])[((g - 1) % 10) + 1],
-         (array['','S','M','L','XL','38','40','42','44','52'])[(((g - 1) / 10) % 10) + 1],
          'Test ' || (array['shirt','dress','jacket','trousers','skirt','coat','blouse','jeans','sweater','scarf'])[(((g - 1) / 10) % 10) + 1],
          round((5 + random() * 40)::numeric, 2),
          0

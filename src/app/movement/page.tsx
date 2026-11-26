@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { getMovement, voidMovement } from '@/lib/api';
-import { formatDate, formatDateTime, itemLabel, money, num } from '@/lib/format';
+import { describeChanges, formatDate, formatDateTime, itemLabel, money, num } from '@/lib/format';
 import type { MovementDetail } from '@/lib/types';
 import { MOVEMENT_LABELS } from '@/lib/types';
 import { TypeBadge } from '@/components/Common';
@@ -66,6 +66,43 @@ function MovementInner() {
   if (!m) return <div className="flex justify-center p-10 text-muted"><Spinner size={26} /></div>;
 
   const isAdj = m.type === 'ADJUSTMENT';
+
+  if (m.type === 'ITEM_EDIT') {
+    const line = m.movement_lines[0];
+    const rows = describeChanges(m.changes);
+    return (
+      <>
+        <header className="mb-5">
+          <h1 className="text-[1.75rem] font-bold leading-tight">Item edited #{m.number}</h1>
+          <p className="mt-1 text-muted">{formatDate(m.date)} · details only, stock was not changed</p>
+        </header>
+        <div className="card mb-4 grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
+          <div>
+            <div className="label !mb-0.5">Item</div>
+            {line ? (
+              <Link href={`/item/?id=${line.item_id}`} className="text-lg font-semibold text-accent">{itemLabel(line.items)}</Link>
+            ) : '—'}
+          </div>
+          <div><div className="label !mb-0.5">Reason</div><div className="font-semibold">{m.note || '—'}</div></div>
+        </div>
+        <div className="card overflow-hidden">
+          <div className="grid grid-cols-[110px_1fr_1fr] gap-3 border-b border-line bg-surface-2 px-5 py-2.5 text-[0.75rem] font-semibold uppercase tracking-wide text-muted">
+            <span>Field</span><span>Before</span><span>After</span>
+          </div>
+          <ul className="divide-y divide-line">
+            {rows.map((r) => (
+              <li key={r.field} className="grid min-h-[52px] grid-cols-[110px_1fr_1fr] items-center gap-3 px-5 py-2">
+                <span className="text-muted">{r.field}</span>
+                <span className="tabular min-w-0 break-words text-ink-2 line-through decoration-1">{r.from}</span>
+                <span className="tabular min-w-0 break-words font-semibold">{r.to}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="mt-4 text-sm text-muted">Saved {formatDateTime(m.created_at)}. To undo it, make another change in Adjust → Item details.</p>
+      </>
+    );
+  }
 
   return (
     <>

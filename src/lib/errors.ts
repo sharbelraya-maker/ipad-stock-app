@@ -44,7 +44,7 @@ export function toAppError(err: unknown): AppError {
   if (e.code === '23505') {
     if (/shops/i.test(msg)) return new AppError('A shop with this name already exists.');
     if (/already exists/i.test(msg)) return new AppError(msg);
-    return new AppError('An item with this code, color and size already exists.');
+    return new AppError('An item with this code and color already exists.');
   }
   if (e.code === '23503') return new AppError('This item has movements in its history, so it cannot be deleted.');
   if (e.code === '42501' || /JWT|not signed in/i.test(msg)) return new AppError('You were signed out. Please sign in again.');

@@ -9,12 +9,11 @@ import { Segmented, Toggle } from './Common';
 import { Icon } from './Icon';
 import { Spinner, useConfirm, useToast } from './Feedback';
 
-type FieldKey = 'code' | 'color' | 'size' | 'description' | 'cost_price' | 'selling_price' | 'qty';
+type FieldKey = 'code' | 'color' | 'description' | 'cost_price' | 'selling_price' | 'qty';
 
 const FIELDS: { key: FieldKey; label: string; required?: boolean; guess: RegExp }[] = [
   { key: 'code', label: 'Code', required: true, guess: /^(code|item ?code|sku|style|article|art\.?|ref|reference|item ?no|item ?#|barcode|product ?code)$/i },
   { key: 'color', label: 'Color', required: true, guess: /^(colou?r|colou?r ?name|shade)$/i },
-  { key: 'size', label: 'Size', guess: /^(size|sz)$/i },
   { key: 'description', label: 'Description', guess: /^(desc|description|name|item ?name|product|product ?name|title)$/i },
   { key: 'cost_price', label: 'Cost price', guess: /^(cost|cost ?price|unit ?cost|buy ?price|purchase ?price)$/i },
   { key: 'selling_price', label: 'Selling price', guess: /^(price|sell|selling|selling ?price|retail|retail ?price|sale ?price|rrp)$/i },
@@ -34,7 +33,7 @@ export function CsvImport() {
   const [fileName, setFileName] = useState('');
   const [headers, setHeaders] = useState<string[]>([]);
   const [data, setData] = useState<Record<string, string>[]>([]);
-  const [map, setMap] = useState<Record<FieldKey, string>>({ code: '', color: '', size: '', description: '', cost_price: '', selling_price: '', qty: '' });
+  const [map, setMap] = useState<Record<FieldKey, string>>({ code: '', color: '', description: '', cost_price: '', selling_price: '', qty: '' });
   const [defaultColor, setDefaultColor] = useState('');
   const [existing, setExisting] = useState<'skip' | 'add'>('skip');
   const [updatePrices, setUpdatePrices] = useState(false);
@@ -81,8 +80,8 @@ export function CsvImport() {
       if (!(cost >= 0)) return invalid.push({ line, reason: `cost "${get('cost_price')}" is not a price` });
       if (!(sell >= 0)) return invalid.push({ line, reason: `selling price "${get('selling_price')}" is not a price` });
       if (Number.isNaN(qty)) return invalid.push({ line, reason: `quantity "${get('qty')}" is not a number` });
-      const row: ImportRow = { code, color, size: get('size'), description: get('description'), cost_price: round2(cost), selling_price: round2(sell), qty: Math.max(0, qty) };
-      const key = `${code}\u0000${color}\u0000${row.size}`.toLowerCase();
+      const row: ImportRow = { code, color, description: get('description'), cost_price: round2(cost), selling_price: round2(sell), qty: Math.max(0, qty) };
+      const key = `${code}\u0000${color}`.toLowerCase();
       const prev = out.get(key);
       if (prev) { prev.qty += row.qty; merged++; }
       else out.set(key, row);

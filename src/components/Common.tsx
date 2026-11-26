@@ -10,6 +10,7 @@ const TYPE_STYLE: Record<MovementType, string> = {
   TRANSFER_OUT: 'text-out bg-[color-mix(in_srgb,var(--out)_12%,transparent)]',
   RECEIVE_BACK: 'text-back bg-[color-mix(in_srgb,var(--back)_12%,transparent)]',
   ADJUSTMENT: 'text-adj bg-[color-mix(in_srgb,var(--adj)_12%,transparent)]',
+  ITEM_EDIT: 'text-ink-2 bg-surface-2 border border-line',
 };
 
 export function TypeBadge({ type }: { type: MovementType }) {

@@ -10,7 +10,7 @@ create extension if not exists pg_trgm with schema extensions;
 -- Types
 -- ---------------------------------------------------------------------
 do $$ begin
-  create type public.movement_type as enum ('STOCK_IN', 'TRANSFER_OUT', 'RECEIVE_BACK', 'ADJUSTMENT');
+  create type public.movement_type as enum ('STOCK_IN', 'TRANSFER_OUT', 'RECEIVE_BACK', 'ADJUSTMENT', 'ITEM_EDIT');
 exception when duplicate_object then null; end $$;
 
 -- ---------------------------------------------------------------------
@@ -29,13 +29,12 @@ create table if not exists public.items (
   owner_id       uuid not null default auth.uid() references auth.users (id) on delete cascade,
   code           text not null check (length(btrim(code)) > 0),
   color          text not null check (length(btrim(color)) > 0),
-  size           text not null default '',          -- '' means "no size"
   description    text not null default '',
   cost_price     numeric(12,2) not null default 0 check (cost_price >= 0),
   selling_price  numeric(12,2) not null default 0 check (selling_price >= 0),
   qty_on_hand    integer not null default 0 check (qty_on_hand >= 0),
   -- helper columns, filled automatically
-  search_text    text generated always as (lower(code || ' ' || color || ' ' || size || ' ' || description)) stored,
+  search_text    text generated always as (lower(code || ' ' || color || ' ' || description)) stored,
   code_sort      text generated always as (
                    coalesce(lpad(substring(lower(code) from '^[0-9]+'), 12, '0'), '') || lower(code)
                  ) stored,
@@ -58,6 +57,7 @@ create table if not exists public.movements (
   voided_at      timestamptz,
   void_reason    text,
   client_ref     uuid,   -- set by the app; stops the same entry being saved twice on a flaky connection
+  changes        jsonb,  -- ITEM_EDIT only: {"field": {"old": ..., "new": ...}}
   created_at     timestamptz not null default now(),
   constraint movements_shop_rule check ((type in ('TRANSFER_OUT', 'RECEIVE_BACK')) = (shop_id is not null))
 );
@@ -68,8 +68,10 @@ create table if not exists public.movement_lines (
   movement_id    uuid not null references public.movements (id) on delete cascade,
   item_id        uuid not null references public.items (id) on delete restrict,
   -- STOCK_IN / TRANSFER_OUT / RECEIVE_BACK: pieces moved (always > 0)
-  -- ADJUSTMENT: the difference applied (counted - before), can be negative
-  quantity       integer not null check (quantity <> 0),
+  -- ADJUSTMENT: the difference applied (counted - before), never 0
+  -- ITEM_EDIT: 0 (a details change does not move stock)
+  -- (the functions below enforce these rules; the app cannot write lines directly)
+  quantity       integer not null,
   counted_qty    integer,                -- ADJUSTMENT only
   qty_before     integer not null,
   qty_after      integer not null,
@@ -88,12 +90,11 @@ create table if not exists public.backup_log (
 -- ---------------------------------------------------------------------
 -- Indexes (fast search with 10,000+ items)
 -- ---------------------------------------------------------------------
-create unique index if not exists items_unique_code_color_size
-  on public.items (owner_id, lower(code), lower(color), lower(size));
-create index if not exists items_code_sort_idx   on public.items (owner_id, code_sort, lower(color), lower(size));
+create unique index if not exists items_unique_code_color
+  on public.items (owner_id, lower(code), lower(color));
+create index if not exists items_code_sort_idx   on public.items (owner_id, code_sort, lower(color));
 create index if not exists items_code_idx        on public.items (owner_id, lower(code));
 create index if not exists items_color_idx       on public.items (owner_id, lower(color));
-create index if not exists items_size_idx        on public.items (owner_id, lower(size));
 create index if not exists items_updated_idx     on public.items (owner_id, updated_at desc);
 create index if not exists items_qty_idx         on public.items (owner_id, qty_on_hand);
 create index if not exists items_search_trgm_idx on public.items using gin (search_text extensions.gin_trgm_ops);
@@ -113,9 +114,9 @@ create index if not exists backup_log_owner_idx on public.backup_log (owner_id, 
 -- ---------------------------------------------------------------------
 -- Small helpers and triggers
 -- ---------------------------------------------------------------------
-create or replace function public.item_label(p_code text, p_color text, p_size text)
+create or replace function public.item_label(p_code text, p_color text)
 returns text language sql immutable set search_path = '' as $$
-  select p_code || ' - ' || p_color || case when coalesce(p_size, '') <> '' then ' - ' || p_size else '' end;
+  select p_code || ' - ' || p_color;
 $$;
 
 create or replace function public.items_before_write()
@@ -123,7 +124,6 @@ returns trigger language plpgsql set search_path = '' as $$
 begin
   new.code        := btrim(new.code);
   new.color       := btrim(new.color);
-  new.size        := btrim(coalesce(new.size, ''));
   new.description := btrim(coalesce(new.description, ''));
   if tg_op = 'UPDATE' then
     new.updated_at := now();
@@ -186,8 +186,7 @@ revoke all on public.shops, public.items, public.movements, public.movement_line
 grant select on public.shops, public.items, public.movements, public.movement_lines, public.backup_log to authenticated;
 grant insert (name, active) on public.shops to authenticated;
 grant update (name, active) on public.shops to authenticated;
-grant update (code, color, size, description, cost_price, selling_price) on public.items to authenticated;
-grant delete on public.items to authenticated; -- only possible while an item has no movement lines (FK restrict)
+-- Item details change only through edit_item (logged in History); items are never deleted.
 grant insert (source) on public.backup_log to authenticated;
 
 -- ---------------------------------------------------------------------
@@ -265,7 +264,7 @@ begin
      group by 1
      order by 1
   loop
-    select id, code, color, size, qty_on_hand, cost_price, selling_price
+    select id, code, color, qty_on_hand, cost_price, selling_price
       into v_item
       from public.items
      where id = v_line.item_id and owner_id = v_uid;
@@ -275,17 +274,17 @@ begin
 
     if p_type = 'ADJUSTMENT' then
       if v_line.n > 1 then
-        raise exception '% is listed twice.', public.item_label(v_item.code, v_item.color, v_item.size) using errcode = '22023';
+        raise exception '% is listed twice.', public.item_label(v_item.code, v_item.color) using errcode = '22023';
       end if;
       if v_line.counted_qty is null or v_line.counted_qty < 0 then
-        raise exception 'Counted quantity for % must be 0 or more.', public.item_label(v_item.code, v_item.color, v_item.size) using errcode = '22023';
+        raise exception 'Counted quantity for % must be 0 or more.', public.item_label(v_item.code, v_item.color) using errcode = '22023';
       end if;
       v_effect := v_line.counted_qty - v_item.qty_on_hand;
       v_qty    := v_effect;
       continue when v_effect = 0;   -- count matches: nothing to change
     else
       if v_line.quantity is null or v_line.quantity <= 0 then
-        raise exception 'Quantity for % must be more than 0.', public.item_label(v_item.code, v_item.color, v_item.size) using errcode = '22023';
+        raise exception 'Quantity for % must be more than 0.', public.item_label(v_item.code, v_item.color) using errcode = '22023';
       end if;
       v_qty    := v_line.quantity;
       v_effect := case when p_type = 'TRANSFER_OUT' then -v_qty else v_qty end;
@@ -294,7 +293,7 @@ begin
     v_after := v_item.qty_on_hand + v_effect;
     if v_after < 0 then
       raise exception 'Not enough stock for %: % on hand, % requested.',
-        public.item_label(v_item.code, v_item.color, v_item.size), v_item.qty_on_hand, v_qty
+        public.item_label(v_item.code, v_item.color), v_item.qty_on_hand, v_qty
         using errcode = 'P0001';
     end if;
 
@@ -349,6 +348,9 @@ begin
   if v_mov.voided_at is not null then
     raise exception 'This movement is already voided.' using errcode = '22023';
   end if;
+  if v_mov.type = 'ITEM_EDIT' then
+    raise exception 'Item edits can''t be voided. To undo it, make another edit in Adjust > Item details.' using errcode = '22023';
+  end if;
 
   perform 1 from public.items
    where id in (select item_id from public.movement_lines where movement_id = p_id)
@@ -356,7 +358,7 @@ begin
    for update;
 
   for v_line in
-    select l.item_id, l.quantity, i.qty_on_hand, i.code, i.color, i.size
+    select l.item_id, l.quantity, i.qty_on_hand, i.code, i.color
       from public.movement_lines l
       join public.items i on i.id = l.item_id
      where l.movement_id = p_id
@@ -365,7 +367,7 @@ begin
     v_after  := v_line.qty_on_hand - v_effect;
     if v_after < 0 then
       raise exception 'Cannot void: % would go below zero (% on hand, this movement added %).',
-        public.item_label(v_line.code, v_line.color, v_line.size), v_line.qty_on_hand, v_effect
+        public.item_label(v_line.code, v_line.color), v_line.qty_on_hand, v_effect
         using errcode = 'P0001';
     end if;
     update public.items set qty_on_hand = v_after where id = v_line.item_id;
@@ -382,7 +384,6 @@ end $$;
 create or replace function public.create_item(
   p_code        text,
   p_color       text,
-  p_size        text,
   p_description text,
   p_cost        numeric,
   p_selling     numeric,
@@ -408,12 +409,12 @@ begin
   end if;
 
   begin
-    insert into public.items (owner_id, code, color, size, description, cost_price, selling_price)
-    values (v_uid, p_code, p_color, coalesce(p_size, ''), coalesce(p_description, ''),
+    insert into public.items (owner_id, code, color, description, cost_price, selling_price)
+    values (v_uid, p_code, p_color, coalesce(p_description, ''),
             round(coalesce(p_cost, 0), 2), round(coalesce(p_selling, 0), 2))
     returning id into v_id;
   exception when unique_violation then
-    raise exception 'This item already exists: %.', public.item_label(btrim(p_code), btrim(p_color), btrim(coalesce(p_size, '')))
+    raise exception 'This item already exists: %.', public.item_label(btrim(p_code), btrim(p_color))
       using errcode = '23505';
   end;
 
@@ -426,8 +427,184 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- receive_from_supplier: the "Add item" screen. A supplier delivery of one
+-- code + color. If the item is new it is created; if it exists, its prices
+-- are replaced by the ones entered (the delivery is booked at the new price).
+-- The quantity is added to the stock through a STOCK_IN movement.
+-- ---------------------------------------------------------------------
+create or replace function public.receive_from_supplier(
+  p_code        text,
+  p_color       text,
+  p_description text,
+  p_cost        numeric,
+  p_selling     numeric,
+  p_qty         integer,
+  p_note        text default null,
+  p_date        date default null,
+  p_client_ref  uuid default null
+) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_uid     uuid := auth.uid();
+  v_item    record;
+  v_item_id uuid;
+  v_created boolean := false;
+  v_mov     uuid;
+  v_before  integer;
+begin
+  if v_uid is null then
+    raise exception 'You are not signed in.' using errcode = '42501';
+  end if;
+  if coalesce(btrim(p_code), '') = '' then
+    raise exception 'Code is required.' using errcode = '22023';
+  end if;
+  if coalesce(btrim(p_color), '') = '' then
+    raise exception 'Color is required.' using errcode = '22023';
+  end if;
+  if p_qty is null or p_qty < 1 then
+    raise exception 'Enter the quantity received (1 or more).' using errcode = '22023';
+  end if;
+  if coalesce(p_cost, 0) < 0 or coalesce(p_selling, 0) < 0 then
+    raise exception 'Prices cannot be negative.' using errcode = '22023';
+  end if;
+
+  -- Same entry sent twice on a bad connection: return what was saved the first time.
+  if p_client_ref is not null then
+    select m.id, l.item_id, l.qty_before into v_mov, v_item_id, v_before
+      from public.movements m join public.movement_lines l on l.movement_id = m.id
+     where m.owner_id = v_uid and m.client_ref = p_client_ref
+     limit 1;
+    if v_mov is not null then
+      return jsonb_build_object('item_id', v_item_id, 'movement_id', v_mov, 'created', false,
+                                'qty_before', v_before, 'qty_after', v_before + p_qty, 'repeated', true);
+    end if;
+  end if;
+
+  select id, qty_on_hand into v_item
+    from public.items
+   where owner_id = v_uid and lower(code) = lower(btrim(p_code)) and lower(color) = lower(btrim(p_color))
+   for update;
+
+  if not found then
+    insert into public.items (owner_id, code, color, description, cost_price, selling_price)
+    values (v_uid, p_code, p_color, coalesce(p_description, ''), round(coalesce(p_cost, 0), 2), round(coalesce(p_selling, 0), 2))
+    returning id, qty_on_hand into v_item;
+    v_created := true;
+  else
+    update public.items
+       set cost_price    = round(coalesce(p_cost, 0), 2),
+           selling_price = round(coalesce(p_selling, 0), 2),
+           description   = case when coalesce(btrim(p_description), '') <> '' then p_description else description end
+     where id = v_item.id;
+  end if;
+
+  v_before := v_item.qty_on_hand;
+  v_mov := public.create_movement('STOCK_IN', null, coalesce(p_date, current_date),
+             coalesce(nullif(btrim(coalesce(p_note, '')), ''), 'Supplier delivery'),
+             jsonb_build_array(jsonb_build_object('item_id', v_item.id, 'quantity', p_qty)),
+             p_client_ref);
+
+  return jsonb_build_object('item_id', v_item.id, 'movement_id', v_mov, 'created', v_created,
+                            'qty_before', v_before, 'qty_after', v_before + p_qty, 'repeated', false);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- edit_item: Adjust > Item details. Fixes code, color, description or prices.
+-- Logged in History as an ITEM_EDIT entry with the old and new values.
+-- Stock is not changed.
+-- ---------------------------------------------------------------------
+create or replace function public.edit_item(
+  p_item_id     uuid,
+  p_code        text,
+  p_color       text,
+  p_description text,
+  p_cost        numeric,
+  p_selling     numeric,
+  p_reason      text,
+  p_date        date default null,
+  p_client_ref  uuid default null
+) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_uid     uuid := auth.uid();
+  v_old     record;
+  v_id      uuid;
+  v_changes jsonb := '{}'::jsonb;
+  v_code    text := btrim(coalesce(p_code, ''));
+  v_color   text := btrim(coalesce(p_color, ''));
+  v_desc    text := btrim(coalesce(p_description, ''));
+  v_cost    numeric := round(coalesce(p_cost, 0), 2);
+  v_sell    numeric := round(coalesce(p_selling, 0), 2);
+begin
+  if v_uid is null then
+    raise exception 'You are not signed in.' using errcode = '42501';
+  end if;
+  if coalesce(btrim(p_reason), '') = '' then
+    raise exception 'Enter a reason for the change.' using errcode = '22023';
+  end if;
+  if v_code = '' then
+    raise exception 'Code is required.' using errcode = '22023';
+  end if;
+  if v_color = '' then
+    raise exception 'Color is required.' using errcode = '22023';
+  end if;
+  if v_cost < 0 or v_sell < 0 then
+    raise exception 'Prices cannot be negative.' using errcode = '22023';
+  end if;
+
+  if p_client_ref is not null then
+    select id into v_id from public.movements where owner_id = v_uid and client_ref = p_client_ref;
+    if found then
+      return v_id;
+    end if;
+  end if;
+
+  select * into v_old from public.items where id = p_item_id and owner_id = v_uid for update;
+  if not found then
+    raise exception 'Item not found.' using errcode = '22023';
+  end if;
+
+  if v_code <> v_old.code then
+    v_changes := v_changes || jsonb_build_object('code', jsonb_build_object('old', v_old.code, 'new', v_code));
+  end if;
+  if v_color <> v_old.color then
+    v_changes := v_changes || jsonb_build_object('color', jsonb_build_object('old', v_old.color, 'new', v_color));
+  end if;
+  if v_desc <> v_old.description then
+    v_changes := v_changes || jsonb_build_object('description', jsonb_build_object('old', v_old.description, 'new', v_desc));
+  end if;
+  if v_cost <> v_old.cost_price then
+    v_changes := v_changes || jsonb_build_object('cost_price', jsonb_build_object('old', v_old.cost_price, 'new', v_cost));
+  end if;
+  if v_sell <> v_old.selling_price then
+    v_changes := v_changes || jsonb_build_object('selling_price', jsonb_build_object('old', v_old.selling_price, 'new', v_sell));
+  end if;
+  if v_changes = '{}'::jsonb then
+    raise exception 'Nothing changed.' using errcode = '22023';
+  end if;
+
+  begin
+    update public.items
+       set code = v_code, color = v_color, description = v_desc, cost_price = v_cost, selling_price = v_sell
+     where id = p_item_id;
+  exception when unique_violation then
+    raise exception '% already exists. Choose another code or color.', public.item_label(v_code, v_color)
+      using errcode = '23505';
+  end;
+
+  insert into public.movements (owner_id, type, date, note, client_ref, changes, line_count)
+  values (v_uid, 'ITEM_EDIT', coalesce(p_date, current_date), btrim(p_reason), p_client_ref, v_changes, 1)
+  returning id into v_id;
+
+  insert into public.movement_lines (owner_id, movement_id, item_id, quantity, qty_before, qty_after, cost_price, selling_price)
+  values (v_uid, v_id, p_item_id, 0, v_old.qty_on_hand, v_old.qty_on_hand, v_cost, v_sell);
+
+  return v_id;
+end $$;
+
+-- ---------------------------------------------------------------------
 -- import_items: CSV import (called in batches of up to 500 rows).
--- p_rows: [{"code","color","size","description","cost_price","selling_price","qty"}]
+-- p_rows: [{"code","color","description","cost_price","selling_price","qty"}]
 -- p_existing: 'skip' (leave existing items alone) or 'add' (add the quantity to them)
 -- ---------------------------------------------------------------------
 create or replace function public.import_items(
@@ -458,12 +635,11 @@ begin
   for v_row in
     select btrim(coalesce(r.code, ''))        as code,
            btrim(coalesce(r.color, ''))       as color,
-           btrim(coalesce(r.size, ''))        as size,
            btrim(coalesce(r.description, '')) as description,
            round(coalesce(r.cost_price, 0), 2)    as cost_price,
            round(coalesce(r.selling_price, 0), 2) as selling_price,
            greatest(coalesce(r.qty, 0), 0)        as qty
-      from jsonb_to_recordset(p_rows) as r(code text, color text, size text, description text,
+      from jsonb_to_recordset(p_rows) as r(code text, color text, description text,
                                             cost_price numeric, selling_price numeric, qty integer)
   loop
     if v_row.code = '' or v_row.color = '' then
@@ -473,11 +649,11 @@ begin
 
     select id into v_item_id from public.items
      where owner_id = v_uid and lower(code) = lower(v_row.code)
-       and lower(color) = lower(v_row.color) and lower(size) = lower(v_row.size);
+       and lower(color) = lower(v_row.color);
 
     if v_item_id is null then
-      insert into public.items (owner_id, code, color, size, description, cost_price, selling_price)
-      values (v_uid, v_row.code, v_row.color, v_row.size, v_row.description, v_row.cost_price, v_row.selling_price)
+      insert into public.items (owner_id, code, color, description, cost_price, selling_price)
+      values (v_uid, v_row.code, v_row.color, v_row.description, v_row.cost_price, v_row.selling_price)
       returning id into v_item_id;
       v_created := v_created + 1;
       if v_row.qty > 0 then
@@ -506,9 +682,9 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
--- Search (stock list). Every word typed must appear in code, color, size or description.
+-- Search (stock list). Every word typed must appear in code, color or description.
 -- ---------------------------------------------------------------------
-create or replace function public._items_where(p_search text, p_color text, p_size text)
+create or replace function public._items_where(p_search text, p_color text)
 returns text language plpgsql immutable set search_path = '' as $$
 declare
   v_sql text := '';
@@ -516,13 +692,6 @@ declare
 begin
   if coalesce(btrim(p_color), '') <> '' then
     v_sql := v_sql || format(' and lower(i.color) = lower(%L)', btrim(p_color));
-  end if;
-  if p_size is not null then
-    if p_size = '__none__' then
-      v_sql := v_sql || ' and i.size = ''''';
-    elsif btrim(p_size) <> '' then
-      v_sql := v_sql || format(' and lower(i.size) = lower(%L)', btrim(p_size));
-    end if;
   end if;
   foreach w in array regexp_split_to_array(lower(btrim(coalesce(p_search, ''))), '[[:space:]]+') loop
     w := btrim(w, '-');
@@ -537,7 +706,6 @@ end $$;
 create or replace function public.search_items(
   p_search text default null,
   p_color  text default null,
-  p_size   text default null,
   p_sort   text default 'code',
   p_limit  integer default 60,
   p_offset integer default 0
@@ -548,10 +716,10 @@ declare
   v_first text := btrim(split_part(lower(btrim(coalesce(p_search, ''))), ' ', 1), '-');
 begin
   v_order := case p_sort
-    when 'qty_desc' then 'i.qty_on_hand desc, i.code_sort, lower(i.color), lower(i.size), i.id'
-    when 'qty_asc'  then 'i.qty_on_hand asc, i.code_sort, lower(i.color), lower(i.size), i.id'
+    when 'qty_desc' then 'i.qty_on_hand desc, i.code_sort, lower(i.color), i.id'
+    when 'qty_asc'  then 'i.qty_on_hand asc, i.code_sort, lower(i.color), i.id'
     when 'updated'  then 'i.updated_at desc, i.id'
-    else 'i.code_sort, lower(i.color), lower(i.size), i.id'
+    else 'i.code_sort, lower(i.color), i.id'
   end;
   -- When sorting by code, an exact code match ("123") comes first.
   if coalesce(p_sort, 'code') = 'code' and v_first <> '' then
@@ -560,15 +728,14 @@ begin
 
   return query execute
     'select i.* from public.items i where i.owner_id = auth.uid()'
-    || public._items_where(p_search, p_color, p_size)
+    || public._items_where(p_search, p_color)
     || ' order by ' || v_order
     || format(' limit %s offset %s', least(greatest(coalesce(p_limit, 60), 1), 500), greatest(coalesce(p_offset, 0), 0));
 end $$;
 
 create or replace function public.stock_totals(
   p_search text default null,
-  p_color  text default null,
-  p_size   text default null
+  p_color  text default null
 ) returns table (item_count bigint, total_pieces bigint, total_cost numeric, total_selling numeric)
 language plpgsql stable security invoker set search_path = '' as $$
 begin
@@ -577,7 +744,7 @@ begin
             coalesce(sum(i.qty_on_hand * i.cost_price), 0)::numeric,
             coalesce(sum(i.qty_on_hand * i.selling_price), 0)::numeric
        from public.items i where i.owner_id = auth.uid()'
-    || public._items_where(p_search, p_color, p_size);
+    || public._items_where(p_search, p_color);
 end $$;
 
 create or replace function public.item_filter_options()
@@ -585,10 +752,7 @@ returns jsonb
 language sql stable security invoker set search_path = '' as $$
   select jsonb_build_object(
     'colors', coalesce((select jsonb_agg(c order by lower(c)) from (
-                select min(color) as c from public.items where owner_id = auth.uid() group by lower(color)) x), '[]'::jsonb),
-    'sizes',  coalesce((select jsonb_agg(s order by lpad(substring(lower(s) from '^[0-9]+'), 8, '0') nulls last, lower(s)) from (
-                select min(size) as s from public.items where owner_id = auth.uid() and size <> '' group by lower(size)) y), '[]'::jsonb),
-    'has_no_size', exists (select 1 from public.items where owner_id = auth.uid() and size = '')
+                select min(color) as c from public.items where owner_id = auth.uid() group by lower(color)) x), '[]'::jsonb)
   );
 $$;
 
@@ -607,11 +771,15 @@ create or replace function public.list_movements(
 ) returns table (
   id uuid, number bigint, type public.movement_type, shop_id uuid, shop_name text, date date, note text,
   line_count integer, total_qty integer, total_cost numeric, total_selling numeric,
-  voided_at timestamptz, created_at timestamptz
+  voided_at timestamptz, created_at timestamptz, changes jsonb, item_label text
 )
 language sql stable security invoker set search_path = '' as $$
   select m.id, m.number, m.type, m.shop_id, s.name, m.date, m.note,
-         m.line_count, m.total_qty, m.total_cost, m.total_selling, m.voided_at, m.created_at
+         m.line_count, m.total_qty, m.total_cost, m.total_selling, m.voided_at, m.created_at, m.changes,
+         case when m.type = 'ITEM_EDIT' then (
+           select public.item_label(i.code, i.color)
+             from public.movement_lines l join public.items i on i.id = l.item_id
+            where l.movement_id = m.id limit 1) end
     from public.movements m
     left join public.shops s on s.id = m.shop_id
    where m.owner_id = (select auth.uid())
@@ -634,11 +802,11 @@ create or replace function public.item_movements(
 ) returns table (
   movement_id uuid, number bigint, type public.movement_type, shop_name text, date date, note text,
   voided_at timestamptz, quantity integer, counted_qty integer, qty_before integer, qty_after integer,
-  cost_price numeric, selling_price numeric, created_at timestamptz
+  cost_price numeric, selling_price numeric, created_at timestamptz, changes jsonb
 )
 language sql stable security invoker set search_path = '' as $$
   select m.id, m.number, m.type, s.name, m.date, m.note, m.voided_at,
-         l.quantity, l.counted_qty, l.qty_before, l.qty_after, l.cost_price, l.selling_price, m.created_at
+         l.quantity, l.counted_qty, l.qty_before, l.qty_after, l.cost_price, l.selling_price, m.created_at, m.changes
     from public.movement_lines l
     join public.movements m on m.id = l.movement_id
     left join public.shops s on s.id = m.shop_id
@@ -657,7 +825,7 @@ $$;
 create or replace function public.stock_integrity_issues()
 returns table (item_id uuid, label text, qty_on_hand integer, qty_from_movements bigint)
 language sql stable security invoker set search_path = '' as $$
-  select i.id, public.item_label(i.code, i.color, i.size), i.qty_on_hand, coalesce(x.qty, 0)
+  select i.id, public.item_label(i.code, i.color), i.qty_on_hand, coalesce(x.qty, 0)
     from public.items i
     left join (
       select l.item_id,
@@ -684,26 +852,30 @@ end $$;
 -- ---------------------------------------------------------------------
 revoke all on function public.create_movement(public.movement_type, uuid, date, text, jsonb, uuid) from public, anon;
 revoke all on function public.void_movement(uuid, text) from public, anon;
-revoke all on function public.create_item(text, text, text, text, numeric, numeric, integer, date) from public, anon;
+revoke all on function public.create_item(text, text, text, numeric, numeric, integer, date) from public, anon;
+revoke all on function public.receive_from_supplier(text, text, text, numeric, numeric, integer, text, date, uuid) from public, anon;
+revoke all on function public.edit_item(uuid, text, text, text, numeric, numeric, text, date, uuid) from public, anon;
 revoke all on function public.import_items(jsonb, text, boolean, text, date) from public, anon;
-revoke all on function public.search_items(text, text, text, text, integer, integer) from public, anon;
-revoke all on function public.stock_totals(text, text, text) from public, anon;
+revoke all on function public.search_items(text, text, text, integer, integer) from public, anon;
+revoke all on function public.stock_totals(text, text) from public, anon;
 revoke all on function public.item_filter_options() from public, anon;
 revoke all on function public.list_movements(text, uuid, date, date, uuid, boolean, integer, integer) from public, anon;
 revoke all on function public.item_movements(uuid, integer, integer) from public, anon;
 revoke all on function public.stock_integrity_issues() from public, anon;
 revoke all on function public.restore_finish() from public, anon, authenticated;
-revoke all on function public._items_where(text, text, text) from public, anon;
+revoke all on function public._items_where(text, text) from public, anon;
 
 grant execute on function public.create_movement(public.movement_type, uuid, date, text, jsonb, uuid) to authenticated;
 grant execute on function public.void_movement(uuid, text) to authenticated;
-grant execute on function public.create_item(text, text, text, text, numeric, numeric, integer, date) to authenticated;
+grant execute on function public.create_item(text, text, text, numeric, numeric, integer, date) to authenticated;
+grant execute on function public.receive_from_supplier(text, text, text, numeric, numeric, integer, text, date, uuid) to authenticated;
+grant execute on function public.edit_item(uuid, text, text, text, numeric, numeric, text, date, uuid) to authenticated;
 grant execute on function public.import_items(jsonb, text, boolean, text, date) to authenticated;
-grant execute on function public.search_items(text, text, text, text, integer, integer) to authenticated;
-grant execute on function public.stock_totals(text, text, text) to authenticated;
+grant execute on function public.search_items(text, text, text, integer, integer) to authenticated;
+grant execute on function public.stock_totals(text, text) to authenticated;
 grant execute on function public.item_filter_options() to authenticated;
 grant execute on function public.list_movements(text, uuid, date, date, uuid, boolean, integer, integer) to authenticated;
 grant execute on function public.item_movements(uuid, integer, integer) to authenticated;
 grant execute on function public.stock_integrity_issues() to authenticated;
-grant execute on function public._items_where(text, text, text) to authenticated;
+grant execute on function public._items_where(text, text) to authenticated;
 grant execute on function public.restore_finish() to service_role;

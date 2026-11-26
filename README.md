@@ -2,10 +2,16 @@
 
 A simple, fast stock app for one person who runs a main stock (warehouse) for a clothing business:
 
-- **Stock list** with instant search (code, color, size, description), filters, sorting and totals (pieces, cost value, selling value). Stays fast with 10,000+ items.
-- **Add item**: code, color, size (optional), description, prices. A new item always starts at **0 pieces**. It warns about duplicates and sends you to Stock in instead. "Save & add another" keeps the code so you can quickly add several colors, then "Stock in these items" opens them all on the Stock in screen.
-- **Transfer out** to a shop and **Receive back** from a shop: type a code, tap the right color/size, set the quantity, review, confirm. It blocks sending more than you have.
-- **Stock in** (new deliveries: the app adds the pieces to what is already in stock) and **Adjust** (stock counts): you enter the counted quantity and the app applies the difference, with a reason.
+- **Stock list** with instant search (code, color, description), a color filter, sorting and totals (pieces, cost value, selling value). Stays fast with 10,000+ items.
+- **Add item** = everything received from a supplier: code, color, description (optional), cost and selling price, quantity received, supplier/invoice. Each item is one code + color, shown as "123 - black".
+  - **New code + color:** the item is created with the quantity received.
+  - **Existing code + color:** the screen shows *In stock now 5 → after saving 15*, fills in the current prices, and the prices you enter **replace the old ones** (so a price change from the supplier is recorded). The pieces are added to the stock automatically.
+  - "Save & add another" keeps the code, prices and supplier so you can quickly enter several colors.
+- **Transfer out** to a shop and **Receive back** from a shop (choosing the shop is required): type a code, tap the right color, set the quantity, review, confirm. Transfer out blocks sending more than you have. Receive back is only for items coming back from your shops; supplier deliveries go through Add item.
+- **Adjust**, two tabs, each with a required reason:
+  - **Count (quantity):** enter the counted quantity; the app applies the difference.
+  - **Item details:** fix an item's code, color, description or prices. The change is listed in History as "Item edited" with the old → new values (stock is not touched, and it can't be voided; to undo, make another edit).
+- **Item screen** (tap an item in the Stock list): view only, with its full history and buttons to Delivery, Transfer, Receive, Count and Edit details.
 - **History** of every movement, with filters. You can **void** a movement, which reverses its stock effect.
 - **Settings**: shops, CSV exports and full backup, CSV import from your POS export, and a stock check.
 
@@ -52,7 +58,7 @@ Everything runs on **free plans ($0/month)**: Supabase (database + login), Netli
 
 **Why entries aren't lost on a bad connection:**
 - If the database can't be reached, a red banner says so. Nothing is quietly dropped.
-- Unfinished transfers, receipts, stock-ins and counts are saved on the iPad as you type. They survive closing the app or a reload.
+- Unfinished transfers, receipts and counts are saved on the iPad as you type. They survive closing the app or a reload.
 - Each entry carries its own receipt number. If the Wi-Fi drops just after you tap Confirm and you tap it again, the entry is still saved only once.
 
 ---
@@ -181,7 +187,7 @@ The login stays remembered. After an iPad reset, just sign in again: all data li
 3. Run **Settings → Stock check**. It should say "All good".
 4. **Settings → Full backup** to keep a first copy.
 
-Daily use: **Add item** for a new code/color/size (starts at 0), **Stock in** when pieces arrive (the app adds them to the current stock), **Transfer out** when sending to a shop, **Receive back** for returns, **Adjust** after a count.
+Daily use: **Add item** for every supplier delivery (new items, or more pieces of an existing item, at the new price if it changed), **Transfer out** when sending to a shop, **Receive back** when a shop sends items back, **Adjust → Count** after a stock count, **Adjust → Item details** to fix a typo or change a price without a delivery. In History, supplier deliveries appear as "Stock in" and detail fixes as "Item edited".
 
 ---
 
@@ -275,7 +281,7 @@ Open **http://localhost:8787** and sign in with `demo@example.com` / `demo-passw
 | Restore says **401** | Use the legacy `service_role` key (Project Settings → API Keys → Legacy) instead of the new secret key. |
 | **"Not enough stock"** when confirming | Someone else (or another screen) changed the stock. The review shows the current numbers; lower the quantity. |
 | **Cannot void** ("would go below zero") | Items from that movement were already sent out again. Void the later movement first, or use Adjust. |
-| An item has a typo in its code/color | Open the item (tap it in the Stock list) → edit → Save changes. History keeps working. |
+| An item has a typo in its code/color, or a price must change | Adjust → **Item details** (or open the item → **Edit details**), fix it, give a reason, Save. The change is kept in History. |
 | Re-created the user in Supabase and now see no data | Data belongs to the user's id. Run in SQL Editor (with the new user's email): `update public.items set owner_id = (select id from auth.users where email='NEW@EMAIL') ;` and the same for `shops`, `movements`, `movement_lines`, `backup_log`. |
 
 ---
@@ -285,9 +291,9 @@ Open **http://localhost:8787** and sign in with `demo@example.com` / `demo-passw
 **Stack:** Next.js 16 (App Router, static export) · TypeScript · Tailwind CSS 4 · Supabase JS · PapaParse.
 
 ```
-src/app/              screens: / (stock), add, transfer, receive, stock-in, adjust,
+src/app/              screens: / (stock), add (supplier delivery), transfer, receive, adjust,
                       history, movement (?id=), item (?id=), settings
-src/components/       MovementEditor (shared by transfer/receive/stock-in/adjust),
+src/components/       MovementEditor (shared by transfer/receive/adjust),
                       ItemPicker, ItemDetail, Select (custom dropdown), CsvImport, …
 src/lib/api.ts        every database call
 supabase/migrations/  tables, indexes, RLS, stock functions
@@ -309,9 +315,9 @@ npm run icons      # regenerate the app icons
 
 **Database design**
 
-- `items` unique on (owner, lower(code), lower(color), lower(size)); `size` is `''` when empty. `search_text` and `code_sort` are generated columns (trigram index for search, numeric-aware code sorting).
+- `items` unique on (owner, lower(code), lower(color)) (no size: the shop doesn't use sizes). `search_text` and `code_sort` are generated columns (trigram index for search, numeric-aware code sorting).
 - `movements` (header) + `movement_lines` (with cost/selling price snapshots and qty before/after). `ADJUSTMENT` lines store the difference in `quantity` and the count in `counted_qty`.
-- All writes to stock go through `create_movement`, `void_movement`, `create_item` and `import_items` (`SECURITY DEFINER`, each checks `auth.uid()`). The `authenticated` role has no INSERT/UPDATE on movements or on `qty_on_hand`.
+- All writes go through `create_movement`, `void_movement`, `receive_from_supplier` (Add item), `edit_item` (Adjust → Item details, logged as `ITEM_EDIT` with `changes` old/new), `create_item` and `import_items` (`SECURITY DEFINER`, each checks `auth.uid()`). The `authenticated` role cannot insert, update or delete items or movements directly.
 - RLS on every table: rows are visible only to their `owner_id`.
 - `client_ref` on movements makes saves idempotent.
 - Lists use `search_items`, `stock_totals`, `list_movements` and `item_movements` (server-side filtering, sorting and paging).

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { getItem, listMovements, listShops, type MovementQuery } from '@/lib/api';
-import { formatDate, itemLabel, money, num } from '@/lib/format';
+import { changesSummary, formatDate, itemLabel, money, num } from '@/lib/format';
 import type { Item, MovementListRow, MovementType, Shop } from '@/lib/types';
 import { MOVEMENT_LABELS } from '@/lib/types';
 import { PageHeader } from '@/components/AppShell';
@@ -123,7 +123,7 @@ function HistoryInner() {
         )}
         {!loading && !error && rows.length === 0 && (
           <Empty icon="history" title={anyFilter ? 'No movements match' : 'No movements yet'}>
-            {anyFilter ? 'Try other filters.' : 'Transfers, receipts, stock-ins and adjustments will appear here.'}
+            {anyFilter ? 'Try other filters.' : 'Supplier deliveries, transfers, receipts, counts and item edits will appear here.'}
           </Empty>
         )}
         <ul className="divide-y divide-line">
@@ -138,16 +138,22 @@ function HistoryInner() {
                   <div className="flex flex-wrap items-center gap-2">
                     <TypeBadge type={m.type} />
                     {m.shop_name && <span className="font-semibold">{m.shop_name}</span>}
+                    {m.item_label && <span className="font-semibold">{m.item_label}</span>}
                     {m.voided_at && <span className="chip bg-danger-soft text-danger">Voided</span>}
                   </div>
+                  {m.type === 'ITEM_EDIT' && <div className="mt-0.5 truncate text-sm font-medium text-ink-2">{changesSummary(m.changes)}</div>}
                   {m.note && <div className="mt-0.5 truncate text-sm text-muted">{m.note}</div>}
                 </div>
-                <div className="text-right">
-                  <div className={`tabular font-bold ${m.voided_at ? 'line-through' : ''}`}>
-                    {m.type === 'ADJUSTMENT' && m.total_qty > 0 ? '+' : ''}{num(m.total_qty)} pcs
+                {m.type === 'ITEM_EDIT' ? (
+                  <div className="text-right text-sm text-muted">details only<br />no stock change</div>
+                ) : (
+                  <div className="text-right">
+                    <div className={`tabular font-bold ${m.voided_at ? 'line-through' : ''}`}>
+                      {m.type === 'ADJUSTMENT' && m.total_qty > 0 ? '+' : ''}{num(m.total_qty)} pcs
+                    </div>
+                    <div className="tabular text-sm text-muted">{num(m.line_count)} {m.line_count === 1 ? 'line' : 'lines'} · {money(m.total_selling)}</div>
                   </div>
-                  <div className="tabular text-sm text-muted">{num(m.line_count)} {m.line_count === 1 ? 'line' : 'lines'} · {money(m.total_selling)}</div>
-                </div>
+                )}
                 <Icon name="chevronRight" size={18} className="shrink-0 text-muted" />
               </Link>
             </li>

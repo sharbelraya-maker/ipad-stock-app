@@ -1,4 +1,4 @@
-import type { Item } from './types';
+import type { ChangeField, Item, ItemChanges } from './types';
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const int = new Intl.NumberFormat('en-US');
@@ -6,9 +6,9 @@ const int = new Intl.NumberFormat('en-US');
 export const money = (n: number | string | null | undefined) => usd.format(Number(n ?? 0));
 export const num = (n: number | string | null | undefined) => int.format(Number(n ?? 0));
 
-export function itemLabel(i: Pick<Item, 'code' | 'color' | 'size'> | null | undefined): string {
+export function itemLabel(i: Pick<Item, 'code' | 'color'> | null | undefined): string {
   if (!i) return '(deleted item)';
-  return i.size ? `${i.code} - ${i.color} - ${i.size}` : `${i.code} - ${i.color}`;
+  return `${i.code} - ${i.color}`;
 }
 
 /** Today's date in the iPad's own timezone, as YYYY-MM-DD. */
@@ -51,4 +51,28 @@ export function parseQty(v: unknown): number {
 
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+const FIELD_LABELS: Record<ChangeField, string> = {
+  code: 'Code',
+  color: 'Color',
+  description: 'Description',
+  cost_price: 'Cost',
+  selling_price: 'Selling',
+};
+
+/** ["Cost $5.00 → $6.00", "Color blck → black"] for an "Item edited" entry. */
+export function describeChanges(c: ItemChanges | null | undefined): { field: string; from: string; to: string }[] {
+  if (!c) return [];
+  return (Object.keys(FIELD_LABELS) as ChangeField[])
+    .filter((k) => c[k])
+    .map((k) => {
+      const isMoney = k === 'cost_price' || k === 'selling_price';
+      const show = (v: string | number) => (isMoney ? money(v) : String(v) || '(empty)');
+      return { field: FIELD_LABELS[k], from: show(c[k]!.old), to: show(c[k]!.new) };
+    });
+}
+
+export function changesSummary(c: ItemChanges | null | undefined): string {
+  return describeChanges(c).map((x) => `${x.field} ${x.from} → ${x.to}`).join(' · ');
 }

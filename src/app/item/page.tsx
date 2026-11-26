@@ -2,15 +2,14 @@
 
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { ItemDetail } from '@/components/ItemDetail';
 import { Icon } from '@/components/Icon';
 
 function ItemPageInner() {
   const id = useSearchParams().get('id');
-  const router = useRouter();
   if (!id) return <p className="text-muted">No item selected.</p>;
-  return <ItemDetail id={id} onDeleted={() => router.push('/')} />;
+  return <ItemDetail id={id} />;
 }
 
 export default function ItemPage() {

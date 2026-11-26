@@ -48,17 +48,35 @@ const one = async (user, sql, params) => (await as(user, sql, params))[0];
 
 // --- Items and opening stock -------------------------------------------------
 console.log('\nItems');
-const itemA = (await one(USER_A, `select public.create_item('123', 'black', '', 'Linen shirt', 10.5, 29.99, 20, '2026-11-01') as id`)).id;
-const itemB = (await one(USER_A, `select public.create_item('123', 'white', '52', null, 10.5, 29.99, 5) as id`)).id;
-const itemC = (await one(USER_A, `select public.create_item('1000', 'navy', 'M', null, 4, 9, 0) as id`)).id;
+const itemA = (await one(USER_A, `select public.create_item('123', 'black', 'Linen shirt', 10.5, 29.99, 20, '2026-11-01') as id`)).id;
+const itemB = (await one(USER_A, `select public.create_item('123', 'white', null, 10.5, 29.99, 5) as id`)).id;
+const itemC = (await one(USER_A, `select public.create_item('1000', 'navy', null, 4, 9, 0) as id`)).id;
 let a = await one(USER_A, `select * from public.items where id = $1`, [itemA]);
 ok(a.qty_on_hand === 20, 'starting quantity booked (20)');
 ok(Number(a.cost_price) === 10.5, 'cost price stored');
 const opening = await as(USER_A, `select * from public.movements where type = 'STOCK_IN'`);
 ok(opening.length === 2, 'opening stock created 2 STOCK_IN movements (none for qty 0)');
-await expectError(() => as(USER_A, `select public.create_item(' 123 ', 'BLACK', '', null, 1, 2, 0)`), 'already exists', 'duplicate code+color+size is refused (case/space-insensitive)');
-const sameForOther = await one(USER_B, `select public.create_item('123', 'black', '', null, 1, 2, 0) as id`);
+await expectError(() => as(USER_A, `select public.create_item(' 123 ', 'BLACK', null, 1, 2, 0)`), 'already exists', 'duplicate code+color is refused (case/space-insensitive)');
+const sameForOther = await one(USER_B, `select public.create_item('123', 'black', null, 1, 2, 0) as id`);
 ok(!!sameForOther.id, 'another user may have the same code (owner-scoped uniqueness)');
+
+// --- Supplier delivery (Add item screen) --------------------------------------
+console.log('\nSupplier delivery');
+let sup = (await one(USER_B, `select public.receive_from_supplier('001', 'test', 'Test top', 5, 12, 10, null, '2026-11-20') as r`)).r;
+ok(sup.created === true && sup.qty_before === 0 && sup.qty_after === 10, `new item created with 10 pcs (${JSON.stringify({ c: sup.created, b: sup.qty_before, a: sup.qty_after })})`);
+const supMov = await one(USER_B, `select note, type from public.movements where id = $1`, [sup.movement_id]);
+ok(supMov.type === 'STOCK_IN' && supMov.note === 'Supplier delivery', 'booked as a stock-in with note "Supplier delivery"');
+const supRef = 'bbbbbbbb-0000-0000-0000-000000000001';
+sup = (await one(USER_B, `select public.receive_from_supplier(' 001 ', 'TEST', '', 6.5, 14, 4, 'Invoice 77', null, $1) as r`, [supRef])).r;
+let supItem = await one(USER_B, `select * from public.items where id = $1`, [sup.item_id]);
+ok(sup.created === false && sup.qty_before === 10 && supItem.qty_on_hand === 14, 'existing item: 10 + 4 = 14 (matched case/space-insensitively)');
+ok(supItem.cost_price === '6.50' && supItem.selling_price === '14.00' && supItem.description === 'Test top', 'new prices replace the old ones; blank description keeps the old one');
+const supLine = await one(USER_B, `select cost_price from public.movement_lines where movement_id = $1`, [sup.movement_id]);
+ok(supLine.cost_price === '6.50', 'the delivery is recorded at the new cost');
+const supAgain = (await one(USER_B, `select public.receive_from_supplier('001', 'test', '', 6.5, 14, 4, 'Invoice 77', null, $1) as r`, [supRef])).r;
+ok(supAgain.repeated === true && (await one(USER_B, `select qty_on_hand from public.items where id = $1`, [sup.item_id])).qty_on_hand === 14, 'same delivery sent twice is saved once');
+await expectError(() => as(USER_B, `select public.receive_from_supplier('002', 'red', '', 1, 2, 0)`), 'quantity received', 'quantity 0 is refused');
+await expectError(() => as(null, `select public.receive_from_supplier('002', 'red', '', 1, 2, 1)`), 'permission denied', 'anonymous visitors cannot record deliveries');
 
 // --- Security ---------------------------------------------------------------
 console.log('\nSecurity');
@@ -67,8 +85,18 @@ await expectError(() => as(null, `select * from public.items`), 'permission deni
 await expectError(() => as(USER_A, `update public.items set qty_on_hand = 999 where id = $1`, [itemA]), 'permission denied', 'qty_on_hand cannot be edited directly');
 await expectError(() => as(USER_A, `insert into public.movements (type, note) values ('STOCK_IN', 'x')`), 'permission denied', 'movements cannot be inserted directly');
 await expectError(() => as(USER_A, `insert into public.items (code, color) values ('9', 'red')`), 'permission denied', 'items cannot be inserted without the create function');
-await as(USER_A, `update public.items set description = 'Linen shirt long sleeve', selling_price = 31 where id = $1`, [itemA]);
-ok((await one(USER_A, `select selling_price from public.items where id = $1`, [itemA])).selling_price === '31.00', 'item fields can be edited');
+await expectError(() => as(USER_A, `update public.items set selling_price = 31 where id = $1`, [itemA]), 'permission denied', 'item details cannot be edited directly (only through Adjust > Item details)');
+await expectError(() => as(USER_A, `delete from public.items where id = $1`, [itemA]), 'permission denied', 'items cannot be deleted');
+const editId = (await one(USER_A, `select public.edit_item($1, '123', 'black', 'Linen shirt long sleeve', 10.5, 31, 'New price list') as id`, [itemA])).id;
+ok((await one(USER_A, `select selling_price from public.items where id = $1`, [itemA])).selling_price === '31.00', 'Item details edit saved');
+const editMov = await one(USER_A, `select type, note, changes, line_count from public.movements where id = $1`, [editId]);
+ok(editMov.type === 'ITEM_EDIT' && editMov.note === 'New price list' && Object.keys(editMov.changes).join(',') === 'description,selling_price'
+   && Number(editMov.changes.selling_price.old) === 29.99 && Number(editMov.changes.selling_price.new) === 31, `edit logged in History with old -> new: ${JSON.stringify(editMov.changes)}`);
+ok((await one(USER_A, `select qty_on_hand from public.items where id = $1`, [itemA])).qty_on_hand === 20, 'editing details does not change stock');
+await expectError(() => as(USER_A, `select public.edit_item($1, '123', 'black', 'Linen shirt long sleeve', 10.5, 31, 'again')`, [itemA]), 'Nothing changed', 'edit with no change refused');
+await expectError(() => as(USER_A, `select public.edit_item($1, '123', 'white', '', 10.5, 31, 'oops')`, [itemA]), 'already exists', 'edit to an existing code + color refused');
+await expectError(() => as(USER_A, `select public.edit_item($1, '123', 'black', '', 10.5, 32, '')`, [itemA]), 'reason', 'edit needs a reason');
+await expectError(() => as(USER_A, `select public.void_movement($1)`, [editId]), "can't be voided", 'item edits cannot be voided');
 await expectError(() => as(USER_B, `select public.void_movement($1)`, [opening[0].id]), 'not found', "user B cannot void user A's movement");
 await expectError(() => as(null, `select public.create_movement('STOCK_IN', null, null, '', '[]')`), 'permission denied', 'anonymous visitors cannot call stock functions');
 
@@ -89,7 +117,7 @@ const t1m = await one(USER_A, `select * from public.movements where id = $1`, [t
 ok(t1m.line_count === 2 && t1m.total_qty === 6, 'movement totals: 2 lines, 6 pieces');
 ok(Number(t1m.total_cost) === 63 && Number(t1m.total_selling) === 31 * 4 + 29.99 * 2, 'movement cost/selling totals use price snapshot');
 await expectError(() => as(USER_A, `select public.create_movement('TRANSFER_OUT', $1, null, '', $2::jsonb)`,
-  [shop.id, JSON.stringify([{ item_id: itemB, quantity: 1 }, { item_id: itemC, quantity: 1 }])]), 'Not enough stock for 1000 - navy - M', 'over-transfer blocked with item name');
+  [shop.id, JSON.stringify([{ item_id: itemB, quantity: 1 }, { item_id: itemC, quantity: 1 }])]), 'Not enough stock for 1000 - navy', 'over-transfer blocked with item name');
 ok((await one(USER_A, `select qty_on_hand from public.items where id = $1`, [itemB])).qty_on_hand === 3, 'failed transfer changed nothing (all-or-nothing)');
 await expectError(() => as(USER_A, `select public.create_movement('TRANSFER_OUT', null, null, '', $1::jsonb)`, [JSON.stringify([{ item_id: itemA, quantity: 1 }])]), 'Pick a shop', 'transfer needs a shop');
 await expectError(() => as(USER_A, `select public.create_movement('TRANSFER_OUT', $1, null, '', $2::jsonb)`, [shopB.id, JSON.stringify([{ item_id: itemA, quantity: 1 }])]), 'Shop not found', "can't use another user's shop");
@@ -127,7 +155,7 @@ ok((await as(USER_A, `select * from public.stock_integrity_issues()`)).length ==
 
 // --- Search ---------------------------------------------------------------
 console.log('\nSearch');
-let rows = await as(USER_A, `select code, color, size from public.search_items('123')`);
+let rows = await as(USER_A, `select code, color from public.search_items('123')`);
 ok(rows.length === 2 && rows.every((r) => r.code === '123'), 'search "123" finds both colors');
 rows = await as(USER_A, `select code from public.search_items('123 - black')`);
 ok(rows.length === 1, 'search "123 - black" finds one');
@@ -135,30 +163,28 @@ rows = await as(USER_A, `select code from public.search_items('LINEN')`);
 ok(rows.length === 1, 'search in description, case-insensitive');
 rows = await as(USER_A, `select code from public.search_items('100%')`);
 ok(rows.length === 0, 'wildcard characters are treated literally');
-rows = await as(USER_A, `select code from public.search_items(null, null, null, 'code')`);
+rows = await as(USER_A, `select code from public.search_items(null, null, 'code')`);
 ok(rows.map((r) => r.code).join(',') === '123,123,1000', 'code sort is numeric-aware (123 before 1000)');
 rows = await as(USER_A, `select code from public.search_items(null, 'NAVY')`);
 ok(rows.length === 1, 'color filter');
-rows = await as(USER_A, `select code from public.search_items(null, null, '__none__')`);
-ok(rows.length === 1 && rows[0].code === '123', 'filter "no size"');
 const tot = await one(USER_A, `select * from public.stock_totals()`);
 ok(Number(tot.total_pieces) === 18 + 0 + 2, `totals: ${tot.total_pieces} pieces, $${tot.total_cost} cost, $${tot.total_selling} selling`);
 const opts = await one(USER_A, `select public.item_filter_options() as o`);
-ok(opts.o.colors.length === 3 && opts.o.sizes.join(',') === '52,M' && opts.o.has_no_size, 'filter options');
+ok(opts.o.colors.length === 3 && opts.o.sizes === undefined, 'filter options (colors only)');
 rows = await as(USER_A, `select * from public.list_movements(p_type => 'TRANSFER_OUT', p_include_voided => false)`);
 ok(rows.length === 1 && rows[0].shop_name === 'Downtown', 'history filter by type, voided hidden');
 rows = await as(USER_A, `select * from public.item_movements($1)`, [itemA]);
-ok(rows.length === 3, 'item history lists its movements');
+ok(rows.length === 4 && rows.some((r) => r.type === 'ITEM_EDIT'), 'item history lists its movements, including the details edit');
 
 // --- Import ---------------------------------------------------------------
 console.log('\nImport');
 let res = await one(USER_A, `select public.import_items($1::jsonb, 'skip', false) as r`, [JSON.stringify([
-  { code: '555', color: 'red', size: 'L', cost_price: 3, selling_price: 8, qty: 7 },
-  { code: '123', color: 'black', size: '', qty: 50 },
+  { code: '555', color: 'red', cost_price: 3, selling_price: 8, qty: 7 },
+  { code: '123', color: 'black', qty: 50 },
   { code: '', color: 'red', qty: 1 },
 ])]);
 ok(res.r.created === 1 && res.r.skipped === 2, `import skip mode: ${JSON.stringify(res.r)}`);
-res = await one(USER_A, `select public.import_items($1::jsonb, 'add', true) as r`, [JSON.stringify([{ code: '123', color: 'Black', size: '', cost_price: 11, selling_price: 32, qty: 2 }])]);
+res = await one(USER_A, `select public.import_items($1::jsonb, 'add', true) as r`, [JSON.stringify([{ code: '123', color: 'Black', cost_price: 11, selling_price: 32, qty: 2 }])]);
 a = await one(USER_A, `select * from public.items where id = $1`, [itemA]);
 ok(a.qty_on_hand === 20 && a.cost_price === '11.00', 'import add mode added quantity and updated prices');
 ok((await as(USER_A, `select * from public.stock_integrity_issues()`)).length === 0, 'integrity check still clean');
@@ -166,21 +192,20 @@ ok((await as(USER_A, `select * from public.stock_integrity_issues()`)).length ==
 // --- Performance with 10,000 items -----------------------------------------
 console.log('\nPerformance (10,000 items)');
 await db.exec(`
-  insert into public.items (owner_id, code, color, size, description, cost_price, selling_price, qty_on_hand)
+  insert into public.items (owner_id, code, color, description, cost_price, selling_price, qty_on_hand)
   select '${USER_A}', (2000 + (g - 1) / 10)::text,
          (array['black','white','navy','red','beige','grey','olive','brown','pink','blue'])[((g - 1) % 10) + 1],
-         (array['','S','M','L','XL','38','40','42','44','52'])[(((g - 1) / 10) % 10) + 1],
          'item ' || g, 5, 12, 0
     from generate_series(1, 10000) g;
   analyze public.items;`);
 let t = performance.now();
-rows = await as(USER_A, `select * from public.search_items('25 black', null, null, 'code', 60, 0)`);
+rows = await as(USER_A, `select * from public.search_items('25 black', null, 'code', 60, 0)`);
 ok(rows.length > 0, `search over 10k items: ${rows.length} rows in ${(performance.now() - t).toFixed(0)} ms`);
 t = performance.now();
 await as(USER_A, `select * from public.stock_totals()`);
 ok(true, `totals over 10k items in ${(performance.now() - t).toFixed(0)} ms`);
 t = performance.now();
-rows = await as(USER_A, `select * from public.search_items(null, null, null, 'code', 60, 9000)`);
+rows = await as(USER_A, `select * from public.search_items(null, null, 'code', 60, 9000)`);
 ok(rows.length === 60, `deep page (offset 9000) in ${(performance.now() - t).toFixed(0)} ms`);
 
 // --- Seed and clear scripts --------------------------------------------------
@@ -194,7 +219,7 @@ ok((await as(USER_A, `select * from public.stock_integrity_issues()`)).length ==
 const hist = await one(USER_A, `select count(*)::int as n from public.list_movements(p_limit => 200)`);
 ok(hist.n === 61, `seed created ${hist.n} movements (1 opening + 60 transfers)`);
 t = performance.now();
-rows = await as(USER_A, `select * from public.search_items('10042', null, null, 'code', 60, 0)`);
+rows = await as(USER_A, `select * from public.search_items('10042', null, 'code', 60, 0)`);
 ok(rows.length === 10, `search "10042" on seeded data: ${rows.length} rows in ${(performance.now() - t).toFixed(0)} ms`);
 await db.exec(readFileSync(new URL('../supabase/seed/clear_all_data.sql', import.meta.url), 'utf8'));
 ok((await one(USER_A, `select count(*)::int as n from public.items`)).n === 0, 'clear script removed everything');

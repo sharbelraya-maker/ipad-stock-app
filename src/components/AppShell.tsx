@@ -13,7 +13,6 @@ const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: '/add/', label: 'Add item', icon: 'plus' },
   { href: '/transfer/', label: 'Transfer out', icon: 'out' },
   { href: '/receive/', label: 'Receive', icon: 'back' },
-  { href: '/stock-in/', label: 'Stock in', icon: 'in' },
   { href: '/adjust/', label: 'Adjust', icon: 'adjust' },
   { href: '/history/', label: 'History', icon: 'history' },
   { href: '/settings/', label: 'Settings', icon: 'settings' },

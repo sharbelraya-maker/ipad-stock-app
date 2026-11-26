@@ -31,14 +31,14 @@ function loadState(): ItemQuery {
 }
 
 export default function StockPage() {
-  const [query, setQuery] = useState<ItemQuery>({ search: '', color: null, size: null, sort: 'code' });
+  const [query, setQuery] = useState<ItemQuery>({ search: '', color: null, sort: 'code' });
   const [searchText, setSearchText] = useState('');
   const [items, setItems] = useState<Item[]>([]);
   const [hasMore, setHasMore] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [totals, setTotals] = useState<StockTotals | null>(null);
-  const [opts, setOpts] = useState<FilterOptions>({ colors: [], sizes: [], has_no_size: false });
+  const [opts, setOpts] = useState<FilterOptions>({ colors: [] });
   const [openId, setOpenId] = useState<string | null>(null);
   const [backupAge, setBackupAge] = useState<number | null | undefined>(undefined);
   const reqId = useRef(0);
@@ -116,16 +116,8 @@ export default function StockPage() {
   }, [hasMore, loading, error, items.length, loadPage]);
 
   const colorOptions = useMemo(() => [{ value: '', label: 'All colors' }, ...opts.colors.map((c) => ({ value: c, label: c }))], [opts]);
-  const sizeOptions = useMemo(
-    () => [
-      { value: '', label: 'All sizes' },
-      ...(opts.has_no_size ? [{ value: '__none__', label: 'No size' }] : []),
-      ...opts.sizes.map((s) => ({ value: s, label: s })),
-    ],
-    [opts],
-  );
 
-  const filtered = Boolean(query.search?.trim() || query.color || query.size);
+  const filtered = Boolean(query.search?.trim() || query.color);
 
   return (
     <>
@@ -159,13 +151,13 @@ export default function StockPage() {
         <Stat label="Selling value" value={totals ? money(totals.total_selling) : '—'} />
       </div>
 
-      <div className="mb-4 grid grid-cols-1 gap-2 lg:grid-cols-[1fr_auto_auto_auto]">
+      <div className="mb-4 grid grid-cols-1 gap-2 lg:grid-cols-[1fr_auto_auto]">
         <div className="relative">
           <Icon name="search" size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
           <input
             type="search"
             className="field no-native-clear !pl-12 !pr-12"
-            placeholder="Search code, color, size, description"
+            placeholder="Search code, color, description"
             aria-label="Search stock"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
@@ -185,21 +177,13 @@ export default function StockPage() {
             </button>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-2 lg:contents">
+        <div className="grid grid-cols-2 gap-2 lg:contents">
           <Select
             className="min-w-0 lg:w-44"
             value={query.color ?? ''}
             onChange={(v) => setQuery((q) => ({ ...q, color: v || null }))}
             options={colorOptions}
             placeholder="All colors"
-            searchable
-          />
-          <Select
-            className="min-w-0 lg:w-40"
-            value={query.size ?? ''}
-            onChange={(v) => setQuery((q) => ({ ...q, size: v || null }))}
-            options={sizeOptions}
-            placeholder="All sizes"
             searchable
           />
           <Select
@@ -261,18 +245,7 @@ export default function StockPage() {
 
       {openId && (
         <ItemSheet onClose={() => setOpenId(null)}>
-          <ItemDetail
-            id={openId}
-            onChanged={(u) => {
-              setItems((list) => list.map((x) => (x.id === u.id ? u : x)));
-              refreshTotals();
-            }}
-            onDeleted={(delId) => {
-              setItems((list) => list.filter((x) => x.id !== delId));
-              setOpenId(null);
-              refreshTotals();
-            }}
-          />
+          <ItemDetail id={openId} />
         </ItemSheet>
       )}
     </>

@@ -1,0 +1,308 @@
+import { supabase } from './supabase';
+import { run } from './errors';
+import type {
+  FilterOptions, Item, ItemMovementRow, ItemSort, MovementDetail, MovementListRow, MovementType, Shop, StockTotals,
+} from './types';
+
+const ITEM_COLS = 'id, code, color, size, description, cost_price, selling_price, qty_on_hand, created_at, updated_at';
+
+function normItem(r: Record<string, unknown>): Item {
+  return {
+    id: r.id as string,
+    code: r.code as string,
+    color: r.color as string,
+    size: (r.size as string) ?? '',
+    description: (r.description as string) ?? '',
+    cost_price: Number(r.cost_price),
+    selling_price: Number(r.selling_price),
+    qty_on_hand: Number(r.qty_on_hand),
+    created_at: r.created_at as string,
+    updated_at: r.updated_at as string,
+  };
+}
+
+/** Escapes % and _ so ilike works as a case-insensitive "equals". */
+const exact = (s: string) => s.replace(/[\\%_]/g, (c) => '\\' + c);
+
+// ---------------- Items ----------------
+export interface ItemQuery {
+  search?: string;
+  color?: string | null;
+  size?: string | null; // '__none__' = items without a size
+  sort?: ItemSort;
+}
+
+export async function searchItems(q: ItemQuery, limit = 60, offset = 0): Promise<Item[]> {
+  const rows = await run(
+    supabase.rpc('search_items', {
+      p_search: q.search?.trim() || null,
+      p_color: q.color || null,
+      p_size: q.size || null,
+      p_sort: q.sort ?? 'code',
+      p_limit: limit,
+      p_offset: offset,
+    }),
+  );
+  return ((rows as Record<string, unknown>[]) ?? []).map(normItem);
+}
+
+export async function stockTotals(q: ItemQuery): Promise<StockTotals> {
+  const rows = (await run(
+    supabase.rpc('stock_totals', { p_search: q.search?.trim() || null, p_color: q.color || null, p_size: q.size || null }),
+  )) as Record<string, unknown>[];
+  const r = rows?.[0] ?? {};
+  return {
+    item_count: Number(r.item_count ?? 0),
+    total_pieces: Number(r.total_pieces ?? 0),
+    total_cost: Number(r.total_cost ?? 0),
+    total_selling: Number(r.total_selling ?? 0),
+  };
+}
+
+export async function filterOptions(): Promise<FilterOptions> {
+  const r = (await run(supabase.rpc('item_filter_options'))) as FilterOptions | null;
+  return r ?? { colors: [], sizes: [], has_no_size: false };
+}
+
+export async function getItem(id: string): Promise<Item | null> {
+  const r = await run(supabase.from('items').select(ITEM_COLS).eq('id', id).maybeSingle());
+  return r ? normItem(r as Record<string, unknown>) : null;
+}
+
+export async function getItemsByIds(ids: string[]): Promise<Item[]> {
+  if (!ids.length) return [];
+  const out: Item[] = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const rows = await run(supabase.from('items').select(ITEM_COLS).in('id', ids.slice(i, i + 200)));
+    out.push(...((rows as Record<string, unknown>[]) ?? []).map(normItem));
+  }
+  return out;
+}
+
+export async function findItem(code: string, color: string, size: string): Promise<Item | null> {
+  const r = await run(
+    supabase
+      .from('items')
+      .select(ITEM_COLS)
+      .ilike('code', exact(code.trim()))
+      .ilike('color', exact(color.trim()))
+      .ilike('size', exact(size.trim()))
+      .limit(1),
+  );
+  const rows = (r as Record<string, unknown>[]) ?? [];
+  return rows.length ? normItem(rows[0]) : null;
+}
+
+export interface NewItem {
+  code: string;
+  color: string;
+  size: string;
+  description: string;
+  cost_price: number;
+  selling_price: number;
+  qty: number;
+  date?: string;
+}
+
+export async function createItem(i: NewItem): Promise<string> {
+  return (await run(
+    supabase.rpc('create_item', {
+      p_code: i.code,
+      p_color: i.color,
+      p_size: i.size,
+      p_description: i.description,
+      p_cost: i.cost_price,
+      p_selling: i.selling_price,
+      p_qty: i.qty,
+      p_date: i.date ?? null,
+    }),
+  )) as string;
+}
+
+export async function updateItem(
+  id: string,
+  patch: Pick<Item, 'code' | 'color' | 'size' | 'description' | 'cost_price' | 'selling_price'>,
+): Promise<Item> {
+  const r = await run(supabase.from('items').update(patch).eq('id', id).select(ITEM_COLS).single());
+  return normItem(r as Record<string, unknown>);
+}
+
+export async function deleteItem(id: string): Promise<void> {
+  await run(supabase.from('items').delete().eq('id', id));
+}
+
+export async function itemMovements(itemId: string, limit = 50, offset = 0): Promise<ItemMovementRow[]> {
+  return ((await run(supabase.rpc('item_movements', { p_item_id: itemId, p_limit: limit, p_offset: offset }))) ??
+    []) as ItemMovementRow[];
+}
+
+/** Reads every item (1,000 per request) — used for exports. */
+export async function allItems(onProgress?: (n: number) => void): Promise<Item[]> {
+  const out: Item[] = [];
+  for (let from = 0; ; from += 1000) {
+    const rows = (await run(
+      supabase.from('items').select(ITEM_COLS).order('code').order('color').order('size').order('id').range(from, from + 999),
+    )) as Record<string, unknown>[];
+    out.push(...rows.map(normItem));
+    onProgress?.(out.length);
+    if (rows.length < 1000) return out;
+  }
+}
+
+// ---------------- Movements ----------------
+export interface MovementLineInput {
+  item_id: string;
+  quantity?: number;
+  counted_qty?: number;
+}
+
+export async function createMovement(args: {
+  type: MovementType;
+  shopId: string | null;
+  date: string;
+  note: string;
+  lines: MovementLineInput[];
+  clientRef: string;
+}): Promise<string> {
+  return (await run(
+    supabase.rpc('create_movement', {
+      p_type: args.type,
+      p_shop_id: args.shopId,
+      p_date: args.date,
+      p_note: args.note,
+      p_lines: args.lines,
+      p_client_ref: args.clientRef,
+    }),
+  )) as string;
+}
+
+export async function voidMovement(id: string, reason: string): Promise<void> {
+  await run(supabase.rpc('void_movement', { p_id: id, p_reason: reason }));
+}
+
+export interface MovementQuery {
+  type?: MovementType | null;
+  shopId?: string | null;
+  from?: string | null;
+  to?: string | null;
+  itemId?: string | null;
+  includeVoided?: boolean;
+}
+
+export async function listMovements(q: MovementQuery, limit = 50, offset = 0): Promise<MovementListRow[]> {
+  return ((await run(
+    supabase.rpc('list_movements', {
+      p_type: q.type || null,
+      p_shop_id: q.shopId || null,
+      p_from: q.from || null,
+      p_to: q.to || null,
+      p_item_id: q.itemId || null,
+      p_include_voided: q.includeVoided ?? true,
+      p_limit: limit,
+      p_offset: offset,
+    }),
+  )) ?? []) as MovementListRow[];
+}
+
+export async function getMovement(id: string): Promise<MovementDetail | null> {
+  const r = await run(
+    supabase
+      .from('movements')
+      .select(
+        'id, number, type, shop_id, date, note, line_count, total_qty, total_cost, total_selling, voided_at, void_reason, created_at, shops(name), movement_lines(id, item_id, quantity, counted_qty, qty_before, qty_after, cost_price, selling_price, items(code, color, size))',
+      )
+      .eq('id', id)
+      .maybeSingle(),
+  );
+  return (r as unknown as MovementDetail) ?? null;
+}
+
+/** Every movement line with its header — used for the movements CSV export. */
+export async function allMovementLines(onProgress?: (n: number) => void) {
+  type Row = {
+    quantity: number; counted_qty: number | null; qty_before: number; qty_after: number;
+    cost_price: number; selling_price: number;
+    movements: { number: number; type: MovementType; date: string; note: string; voided_at: string | null; shops: { name: string } | null } | null;
+    items: { code: string; color: string; size: string } | null;
+  };
+  const out: Row[] = [];
+  for (let from = 0; ; from += 1000) {
+    const rows = (await run(
+      supabase
+        .from('movement_lines')
+        .select('id, quantity, counted_qty, qty_before, qty_after, cost_price, selling_price, movements(number, type, date, note, voided_at, shops(name)), items(code, color, size)')
+        .order('created_at')
+        .order('id')
+        .range(from, from + 999),
+    )) as unknown as Row[];
+    out.push(...rows);
+    onProgress?.(out.length);
+    if (rows.length < 1000) return out;
+  }
+}
+
+/** Raw rows of one table, 1,000 at a time — used for the full JSON backup. */
+export async function allRows(table: 'shops' | 'items' | 'movements' | 'movement_lines'): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = [];
+  for (let from = 0; ; from += 1000) {
+    const rows = (await run(supabase.from(table).select('*').order('id').range(from, from + 999))) as Record<string, unknown>[];
+    out.push(...rows);
+    if (rows.length < 1000) return out;
+  }
+}
+
+// ---------------- Shops ----------------
+export async function listShops(): Promise<Shop[]> {
+  return ((await run(supabase.from('shops').select('id, name, active, created_at').order('name'))) ?? []) as Shop[];
+}
+
+export async function addShop(name: string): Promise<Shop> {
+  return (await run(supabase.from('shops').insert({ name: name.trim() }).select('id, name, active, created_at').single())) as Shop;
+}
+
+export async function updateShop(id: string, patch: Partial<Pick<Shop, 'name' | 'active'>>): Promise<void> {
+  await run(supabase.from('shops').update(patch).eq('id', id));
+}
+
+// ---------------- Import ----------------
+export interface ImportRow {
+  code: string;
+  color: string;
+  size: string;
+  description: string;
+  cost_price: number;
+  selling_price: number;
+  qty: number;
+}
+
+export async function importItems(rows: ImportRow[], existing: 'skip' | 'add', updatePrices: boolean, note: string, date: string) {
+  return (await run(
+    supabase.rpc('import_items', { p_rows: rows, p_existing: existing, p_update_prices: updatePrices, p_note: note, p_date: date }),
+  )) as { created: number; updated: number; skipped: number; movement_id: string | null };
+}
+
+// ---------------- Backups & health ----------------
+export async function recordBackup(): Promise<void> {
+  await run(supabase.from('backup_log').insert({ source: 'app' }));
+}
+
+export async function lastBackups(): Promise<{ app: string | null; github: string | null }> {
+  const rows = ((await run(
+    supabase.from('backup_log').select('source, created_at').order('created_at', { ascending: false }).limit(20),
+  )) ?? []) as { source: 'app' | 'github'; created_at: string }[];
+  return {
+    app: rows.find((r) => r.source === 'app')?.created_at ?? null,
+    github: rows.find((r) => r.source === 'github')?.created_at ?? null,
+  };
+}
+
+export async function integrityIssues() {
+  return ((await run(supabase.rpc('stock_integrity_issues'))) ?? []) as {
+    item_id: string; label: string; qty_on_hand: number; qty_from_movements: number;
+  }[];
+}
+
+/** Small real query used to check the database is reachable. */
+export async function ping(): Promise<void> {
+  await run(supabase.from('shops').select('id').limit(1));
+}

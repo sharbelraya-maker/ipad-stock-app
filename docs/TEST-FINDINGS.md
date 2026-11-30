@@ -7,7 +7,7 @@ Written by the test-writer agent from the SQL checks (T1). Nothing here has been
 | Lead | Status | Finding | Notes |
 |------|--------|---------|-------|
 | L1 CSV partial import / raw errors | confirmed (DB and client side), MINOR | F-01, F-08 | The RPC is atomic per call: one bad row rolls the whole batch back (asserted with counts). Batches 1..N-1 staying saved is by design and the UI error toast says so. What is wrong: raw Postgres text reaches the user. Client side (T2): `parseQty` and the CSV row validation let a huge number through, see F-08 |
-| L2 Add item toast on retry | open: T4 (DB side confirmed, see F-02) | F-02 | `receive_from_supplier` answers a repeated `client_ref` with `qty_after = qty_before + the NEW qty`. What the toast and the stock show on screen is tested in T4 |
+| L2 Add item toast on retry | confirmed, MAJOR (silent wrong stock on screen) | F-02 | E2E (T4): after a save whose answer is lost, changing the qty 4 -> 9 and saving again shows "Added 9 pcs to X (now 9)" in the toast and "+9 · now 9" in Saved just now, while the database holds 4 (one movement, the item screen says 4). Rule 5 itself holds: nothing is saved twice |
 | L3 Deactivated shops | confirmed, MINOR | F-03 | |
 | L4 Dates | confirmed, MINOR (owner decision) | F-05 | |
 | L5 `client_ref` across functions | confirmed, NIT | F-04 | |
@@ -24,12 +24,14 @@ Written by the test-writer agent from the SQL checks (T1). Nothing here has been
 - Test: `tests/sql/import.mjs`: "L1: import_items refuses a negative price with a readable message" and "L1: import_items refuses an overflow qty with a readable message" (KNOWN F-01). Atomicity is asserted by "R4: the whole batch rolled back".
 
 ### F-02 (L2, DB side): the "repeated" reply of receive_from_supplier describes the retry, not the saved delivery
-- Severity: MAJOR (a wrong number can reach the user; stock itself stays right)
+- Severity: MAJOR (a wrong number reaches the user on screen; stock itself stays right)
 - Steps: `receive_from_supplier('X', 'red', ..., 4 pieces, ref)` saves 4 (qty_after 4). Send it again with the same ref and 9 pieces.
 - Expected: `repeated: true` with the saved result: `qty_after = 4`, `created = true` (the first call created the item).
 - Actual: `repeated: true` but `qty_after = qty_before + 9 = 9` and `created = false`. Stock on hand stays 4 (rule 5 holds).
 - Suggested fix: on a repeat, return the saved line's quantity and qty_after, and whether the first call created the item.
-- Test: `tests/sql/idempotency.mjs` "L2 (DB side): the "repeated" reply describes the saved delivery" (KNOWN F-02). The on-screen effect is checked in T4.
+- E2E evidence (T4, L2 confirmed): the first Save is held so the server saves it (qty 4) and the browser gets no answer: red "Can't reach the database" toast, the entry stays. The owner changes the quantity to 9 and saves again with the same `clientRef`. The server returns `repeated: true` with `qty_after = 0 + 9`. The toast reads "Added 9 pcs to <code> - black (now 9)" and Saved just now shows "+9 · now 9". Database: qty_on_hand 4, one STOCK_IN line (4, before 0, after 4); the item screen shows On hand 4. So the owner is told 9 are in stock when 4 are.
+- Suggested fix (app and DB): on a repeat, return the saved quantity and qty_after (and `created`) from the first call; the screen should show those, or say "already saved: 4 pcs", instead of the form's quantity.
+- Test: `tests/sql/idempotency.mjs` "L2 (DB side): the "repeated" reply describes the saved delivery" (KNOWN F-02). E2E: `tests/e2e/resilience.spec.ts` "L2: after a retry the screen shows the stock that was really saved" (`test.fail`, F-02) and "L2 current behaviour: the retry shows the NEW quantity (9) ..." (passes, records the wrong text and the right database).
 
 ### F-03 (L3): transfers to a deactivated shop are accepted
 - Severity: MINOR

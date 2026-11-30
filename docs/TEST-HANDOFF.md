@@ -62,7 +62,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
 |---|------|--------|
 | T0 | Setup + baseline | [x] |
 | T1 | SQL: rule coverage gaps + leads L1, L3, L4, L5 | [x] |
-| T2 | Unit tests (Vitest) for `src/lib` + CSV validation | [ ] |
+| T2 | Unit tests (Vitest) for `src/lib` + CSV validation | [x] |
 | T3 | E2E smoke flows (Playwright, iPad WebKit) | [ ] |
 | T4 | E2E resilience: offline, drafts, double-submit (L2) | [ ] |
 | T5 | iPad UX checks | [ ] |

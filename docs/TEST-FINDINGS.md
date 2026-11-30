@@ -6,12 +6,12 @@ Written by the test-writer agent from the SQL checks (T1). Nothing here has been
 
 | Lead | Status | Finding | Notes |
 |------|--------|---------|-------|
-| L1 CSV partial import / raw errors | confirmed (DB side), MINOR | F-01 | The RPC is atomic per call: one bad row rolls the whole batch back (asserted with counts). Batches 1..N-1 staying saved is by design and the UI error toast says so. What is wrong: raw Postgres text reaches the user. Whether `parseQty` lets a huge number through the CSV screen is still to check in T2 |
+| L1 CSV partial import / raw errors | confirmed (DB and client side), MINOR | F-01, F-08 | The RPC is atomic per call: one bad row rolls the whole batch back (asserted with counts). Batches 1..N-1 staying saved is by design and the UI error toast says so. What is wrong: raw Postgres text reaches the user. Client side (T2): `parseQty` and the CSV row validation let a huge number through, see F-08 |
 | L2 Add item toast on retry | open: T4 (DB side confirmed, see F-02) | F-02 | `receive_from_supplier` answers a repeated `client_ref` with `qty_after = qty_before + the NEW qty`. What the toast and the stock show on screen is tested in T4 |
 | L3 Deactivated shops | confirmed, MINOR | F-03 | |
 | L4 Dates | confirmed, MINOR (owner decision) | F-05 | |
 | L5 `client_ref` across functions | confirmed, NIT | F-04 | |
-| L6 Raw Postgres messages | open: T2 (`toAppError`); DB side see F-01 | F-01 | The database raises raw text for import overflow, negative price and empty-string numbers; T2 checks which of these the client maps |
+| L6 Raw Postgres messages | confirmed, MINOR | F-01, F-10 | `toAppError` passes 23514 through as raw text and shows any other unmapped error (22003 overflow, 22P02, unknown) as is; only the app's own P0001/22023/23505 messages are readable. Network, 23505 (items, shops), 23503 and sign-out are mapped properly |
 
 ## Findings
 
@@ -71,8 +71,34 @@ Written by the test-writer agent from the SQL checks (T1). Nothing here has been
 - Suggested fix: bump `sharp` when convenient and re-run `npm run icons`, or accept it. Not worth a dependency change during the test pass.
 - Test: none (tooling).
 
+### F-08 (L1, client side): the CSV import sends quantities and prices the database cannot hold
+- Severity: MINOR (same effect as F-01; the owner sees raw text and earlier 500-row batches stay saved)
+- Steps: import a CSV with a quantity of 3000000000 (or two rows of 2000000000 for the same code + colour, which are merged to 4000000000), or a price of 99999999999.
+- Expected: the row is listed under "Rows that will be skipped" with a reason, like a negative price is.
+- Actual: `parseQty("3000000000")` returns 3000000000 and `prepareRows` accepts it as a valid row; merging adds quantities with no limit; prices are not range-checked. `import_items` then fails with a raw out-of-range message (F-01) and rolls back that batch.
+- Suggested fix: in `src/lib/csv.ts` mark a row invalid when qty (also after merging) is above 2147483647 or a price is above 9999999999.99. Optionally also cap in `parseQty`.
+- Test: `tests/unit/format.test.ts` "L1 / F-08: a quantity above the 32-bit integer limit is refused..." and `tests/unit/csv.test.ts` two "L1 / F-08" tests (it.fails); "current behaviour:" tests record today's behaviour.
+
+### F-09: round2 rounds 1.005 to 1.00, the database to 1.01
+- Severity: MINOR (one cent on a CSV price typed with 3 decimals)
+- Steps: `round2(1.005)`. The CSV import rounds prices with it before sending them.
+- Expected: 1.01, as the database rounds (rule 12; the SQL checks assert prices are rounded as decimals).
+- Actual: 1 (the float 1.005 is 1.00499999...). 2.675 happens to give 2.68, so only some half cases are off.
+- Suggested fix: round on the decimal string, or send the raw value and let `numeric(12,2)` round it.
+- Test: `tests/unit/format.test.ts` "R12 / F-09: round2(1.005) = 1.01 like the database" (it.fails).
+
+### F-10 (L6): toAppError shows raw Postgres text for unmapped errors
+- Severity: MINOR
+- Steps: pass `toAppError` an error with code 23514 (`new row for relation "items" violates check constraint...`), 22003 (`value "3000000000" is out of range for type integer`, `numeric field overflow`), 22P02 (`invalid input syntax for type numeric: ""`) or an unknown code. Also an error object with no `message`.
+- Expected: a readable sentence, never table, constraint or type names.
+- Actual: the message is shown as is (23514 is passed through on purpose, for messages the app raises itself, but the same code is used by table check constraints). An object without a message shows "[object Object]" instead of "Something went wrong.".
+- Suggested fix: map 23514, 22003 and 22P02 to readable text; show the original message only for the app's own codes (P0001, 22023, 42501, 23505 "already exists"); fall back to "Something went wrong." when there is no string message.
+- Test: `tests/unit/errors.test.ts` "L6 / F-10: ..." (it.fails, 6 cases); "current behaviour:" tests record what is shown today.
+
 ## Checked and fine (no finding)
 - Voids of STOCK_IN, RECEIVE_BACK, TRANSFER_OUT and ADJUSTMENT (both directions) restore stock and leave integrity clean; a void after a price change keeps the snapshot prices.
 - `import_items`: blank or null prices import as 0.00; a negative qty becomes 0; `skip` with `p_update_prices` updates prices and not stock; duplicates in one batch merge.
 - `edit_item` repeated with the same ref logs once. Backup log rules, RLS, column grants (`shops.owner_id`) and `restore_finish` (service role only) hold.
 - `_`, `%`, `\` and quotes in search text are literal; limits and offsets are clamped (search 1..500, history 1..200, offset at least 0).
+
+- Unit (T2): `parseMoney` ("1,234.50", "$12", decimal comma, "-1" kept negative, "1e3" refused), `todayISO`/`daysSince`/`formatDate`, `describeChanges`/`changesSummary`, `toCSV`, `newId`, local-storage helpers; `toAppError` maps network, 23505 (items, shops), 23503, sign-out, P0001 and 22023 correctly; CSV column guessing, validation reasons and line numbers, "Color when empty", merging, BOM, ";" and CRLF files, Arabic and accented text.

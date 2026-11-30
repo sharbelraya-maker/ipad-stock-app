@@ -131,7 +131,8 @@ test.describe('Adjust: Item details', () => {
     await page.getByRole('radio', { name: 'Item details' }).click();
     await addToList(page, item, 'Choose the item to fix');
     await expect(page.getByText('Editing', { exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: item.label })).toBeVisible().catch(() => undefined);
+    // the Editing card names the chosen item (it is a plain div, not a heading)
+    await expect(page.locator('.card').filter({ hasText: 'Editing' }).getByText(item.label, { exact: true })).toBeVisible();
   }
 
   test('an item edit is logged in History as "Item edited" with old -> new, and stock is unchanged', async ({ page }) => {

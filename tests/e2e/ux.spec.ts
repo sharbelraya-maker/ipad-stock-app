@@ -145,10 +145,12 @@ const SCREENS: Screen[] = [
   },
   {
     name: 'settings (/settings)',
-    open: async (page) => {
+    open: async (page, c) => {
       await page.goto('/settings/');
       await mainReady(page);
       await expect(page.getByRole('heading', { name: /shops/i }).first()).toBeVisible();
+      // Wait for the shop list itself (this test's own shop), not just the heading, before collecting controls.
+      await expect(page.getByText(c.shopName, { exact: true }).first()).toBeVisible();
     },
   },
 ];
@@ -161,6 +163,23 @@ const KNOWN: Record<string, { id: string; screens: string[] }> = {
     screens: ['stock list (/)', 'stock list: item sheet', 'transfer: with a line and the shop list open', 'adjust / count (/adjust)', 'adjust: with a line', 'settings (/settings)'],
   },
 };
+
+/**
+ * F-11, exact: the undersized controls on each known screen, by stable identity (element + visible name + height).
+ * The "(xN)" repeat count and the width are dropped (one Rename button per shop collapses to one identity whatever the
+ * shop count; the shop search box is wider in landscape).
+ * A NEW undersized control on one of these screens is not in this list and fails the "current behaviour" test.
+ */
+const F11_OFFENDERS: Record<string, string[]> = {
+  'stock list (/)': ['button.absolute.right-2 "Clear search" (height 42.5)'],
+  'stock list: item sheet': ['button.absolute.right-2 "Clear search" (height 42.5)'],
+  'transfer: with a line and the shop list open': ['input.field.!min-h-[44px] "Filter options" (height 44)'],
+  'adjust / count (/adjust)': ['button.min-h-[44px].rounded-lg "Count (quantity)" (height 44)', 'button.min-h-[44px].rounded-lg "Item details" (height 44)'],
+  'adjust: with a line': ['button.min-h-[44px].rounded-lg "Count (quantity)" (height 44)', 'button.min-h-[44px].rounded-lg "Item details" (height 44)'],
+  'settings (/settings)': ['button.btn.btn-ghost "Rename" (height 40)'],
+};
+const identities = (list: string[]) =>
+  [...new Set(list.map((v) => v.replace(/ \(x\d+\)$/, '').replace(/ [\d.]+x([\d.]+)$/, ' (height $1)')))].sort();
 
 async function makeCtx(): Promise<Ctx> {
   const item = await createItem({ qty: 20 });
@@ -314,6 +333,16 @@ for (const screen of SCREENS) {
         await screen.open(page, ctx);
         const violations = await check.run(page, await collect(page));
         expect(violations, `${check.key} violations on "${screen.name}":\n  ${violations.join('\n  ')}\n`).toEqual([]);
+      });
+    }
+
+    if (KNOWN.tap.screens.includes(screen.name)) {
+      // Passing check that pins today's offenders, so test.fail above cannot hide a NEW undersized control on this screen.
+      test(`UX: current behaviour (${KNOWN.tap.id}): the undersized controls are exactly the known ones`, async ({ page }) => {
+        const ctx = await makeCtx();
+        await screen.open(page, ctx);
+        const found = identities((await collect(page)).tap);
+        expect(found, `undersized controls on "${screen.name}" (update ${KNOWN.tap.id} if one was fixed or added):\n  ${found.join('\n  ')}\n`).toEqual(identities(F11_OFFENDERS[screen.name]));
       });
     }
 

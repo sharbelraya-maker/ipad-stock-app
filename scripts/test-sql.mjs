@@ -30,7 +30,7 @@ const itemB = (await one(USER_A, `select public.create_item('123', 'white', null
 const itemC = (await one(USER_A, `select public.create_item('1000', 'navy', null, 4, 9, 0) as id`)).id;
 let a = await one(USER_A, `select * from public.items where id = $1`, [itemA]);
 ok(a.qty_on_hand === 20, 'starting quantity booked (20)');
-ok(Number(a.cost_price) === 10.5, 'cost price stored');
+ok(a.cost_price === '10.50', 'cost price stored');
 const opening = await as(USER_A, `select * from public.movements where type = 'STOCK_IN'`);
 ok(opening.length === 2, 'opening stock created 2 STOCK_IN movements (none for qty 0)');
 await expectError(() => as(USER_A, `select public.create_item(' 123 ', 'BLACK', null, 1, 2, 0)`), 'already exists', 'R6: duplicate code+color is refused (case/space-insensitive)');
@@ -68,7 +68,7 @@ const editId = (await one(USER_A, `select public.edit_item($1, '123', 'black', '
 ok((await one(USER_A, `select selling_price from public.items where id = $1`, [itemA])).selling_price === '31.00', 'R8: Item details edit saved');
 const editMov = await one(USER_A, `select type, note, changes, line_count from public.movements where id = $1`, [editId]);
 ok(editMov.type === 'ITEM_EDIT' && editMov.note === 'New price list' && Object.keys(editMov.changes).join(',') === 'description,selling_price'
-   && Number(editMov.changes.selling_price.old) === 29.99 && Number(editMov.changes.selling_price.new) === 31, `R8: edit logged in History with old -> new: ${JSON.stringify(editMov.changes)}`);
+   && String(editMov.changes.selling_price.old) === '29.99' && String(editMov.changes.selling_price.new).replace(/.0+$/, '') === '31', `R8: edit logged in History with old -> new: ${JSON.stringify(editMov.changes)}`);
 ok((await one(USER_A, `select qty_on_hand from public.items where id = $1`, [itemA])).qty_on_hand === 20, 'R8: editing details does not change stock');
 await expectError(() => as(USER_A, `select public.edit_item($1, '123', 'black', 'Linen shirt long sleeve', 10.5, 31, 'again')`, [itemA]), 'Nothing changed', 'R8: edit with no change refused');
 await expectError(() => as(USER_A, `select public.edit_item($1, '123', 'white', '', 10.5, 31, 'oops')`, [itemA]), 'already exists', 'R6: edit to an existing code + color refused');
@@ -92,7 +92,7 @@ a = await one(USER_A, `select qty_on_hand from public.items where id = $1`, [ite
 ok(a.qty_on_hand === 16, 'R2: transfer out lowered stock 20 -> 16 (duplicate lines merged)');
 const t1m = await one(USER_A, `select * from public.movements where id = $1`, [t1]);
 ok(t1m.line_count === 2 && t1m.total_qty === 6, 'movement totals: 2 lines, 6 pieces');
-ok(Number(t1m.total_cost) === 63 && Number(t1m.total_selling) === 31 * 4 + 29.99 * 2, 'R9: movement cost/selling totals use price snapshot');
+ok(t1m.total_cost === '63.00' && t1m.total_selling === '183.98', 'R9: movement cost/selling totals use price snapshot');
 await expectError(() => as(USER_A, `select public.create_movement('TRANSFER_OUT', $1, null, '', $2::jsonb)`,
   [shop.id, JSON.stringify([{ item_id: itemB, quantity: 1 }, { item_id: itemC, quantity: 1 }])]), 'Not enough stock for 1000 - navy', 'R3: over-transfer blocked with item name');
 ok((await one(USER_A, `select qty_on_hand from public.items where id = $1`, [itemB])).qty_on_hand === 3, 'R4: failed transfer changed nothing (all-or-nothing)');

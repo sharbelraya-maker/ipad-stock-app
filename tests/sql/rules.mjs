@@ -1,6 +1,6 @@
 // Rule-level checks that the area files above don't cover: table constraints, snapshots, money, ITEM_EDIT via create_movement,
 // and a deterministic random walk that keeps the integrity check honest.
-import { db, USER_A as A, ok, expectError, known, errorOf, as, one, mkItem, mkShop, move, voidMove, qtyOf, integrityClean, countRows } from './harness.mjs';
+import { db, USER_A as A, USER_B as B, ok, expectError, known, errorOf, as, one, mkItem, mkShop, move, voidMove, qtyOf, integrityClean, integrityRows, countRows } from './harness.mjs';
 
 export async function run() {
   console.log('\nRules (constraints, snapshots, money, ITEM_EDIT, random walk)');
@@ -103,10 +103,27 @@ export async function run() {
       else if (kind === 2) made.push(await move(A, 'RECEIVE_BACK', shop.id, null, '', lines.map((id) => ({ item_id: id, quantity: 1 + rnd(4) }))));
       else if (kind === 3) made.push(await move(A, 'ADJUSTMENT', null, null, '', [...new Set(lines)].map((id) => ({ item_id: id, counted_qty: rnd(12) }))));
       else if (made.length) await voidMove(A, made[rnd(made.length)]);
-    } catch { refused++; }
+    } catch (e) {
+      // only the refusals the rules call for may happen here; any other error fails the run
+      const expected = ['Not enough stock', 'Nothing to save', 'Cannot void', 'is already voided'].some((m) => e.message.includes(m));
+      ok(expected, `R3/R4: step ${step} was refused for an expected reason (${e.message})`);
+      refused++;
+    }
   }
   const walk = await as(A, `select code, qty_on_hand from public.items where code like 'WALK-%'`);
   ok(walk.every((r) => r.qty_on_hand >= 0), 'R3: after 80 random operations no walk item is below 0');
   ok(await integrityClean(A), `R2: integrity clean after 80 random operations (${refused} were refused, ${made.length} saved)`);
   ok(refused > 0 && made.length > 20, 'the random walk exercised both saved and refused operations');
+
+  // R2 negative check: stock_integrity_issues() must DETECT drift, otherwise every "integrity clean" check above proves nothing.
+  const drift = await mkItem(A, 'RULE-DRIFT', 'red', 7);
+  const bystander = await mkItem(A, 'RULE-NODRIFT', 'red', 3);
+  ok(await integrityClean(A), 'R2 negative check setup: integrity is clean before the drift');
+  await db.exec(`update public.items set qty_on_hand = 99 where id = '${drift}'`); // as superuser, bypassing the functions
+  const found = await integrityRows(A);
+  ok(found.length === 1 && found[0].item_id === drift && found[0].qty_on_hand === 99 && Number(found[0].qty_from_movements) === 7,
+    `R2: stock_integrity_issues() reports exactly the drifted item (cache 99, movements say 7): ${JSON.stringify(found)}`);
+  ok((await integrityRows(B)).length === 0 && await integrityClean(B), "R2/R11: user B's integrity check does not show user A's drifted item");
+  await db.exec(`update public.items set qty_on_hand = 7 where id = '${drift}'`);
+  ok(await integrityClean(A) && await qtyOf(A, bystander) === 3, 'R2: restoring the drifted quantity makes integrity clean again');
 }

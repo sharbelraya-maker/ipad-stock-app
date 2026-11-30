@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { changesSummary, daysSince, describeChanges, formatDate, itemLabel, money, num, parseMoney, parseQty, round2, todayISO } from '@/lib/format';
+import { changesSummary, daysSince, describeChanges, formatDate, formatDateTime, itemLabel, money, num, parseMoney, parseQty, round2, todayISO } from '@/lib/format';
 
 describe('parseMoney', () => {
   it.each([
@@ -150,6 +150,31 @@ describe('dates with a fake clock', () => {
     expect(formatDate('2026-12-01')).toBe('Dec 1, 2026');
     expect(formatDate('2026-12-01T23:59:59Z')).toBe('Dec 1, 2026');
     expect(formatDate(null)).toBe('');
+  });
+  // formatDateTime shows the viewer's local time. Inputs WITHOUT a zone suffix are read as local time, so these results do
+  // not depend on the machine's timezone; the Z input is compared with the same instant built from local parts.
+  it('formatDateTime shows month, day, year and a 12-hour time with AM/PM', () => {
+    expect(formatDateTime('2026-11-30T14:05:00')).toBe('Nov 30, 2026, 2:05 PM');
+    expect(formatDateTime('2026-12-01T09:07:00')).toBe('Dec 1, 2026, 9:07 AM');
+  });
+  it('formatDateTime at midnight and noon: 12:00 AM and 12:00 PM, minutes always two digits', () => {
+    expect(formatDateTime('2026-12-01T00:00:00')).toBe('Dec 1, 2026, 12:00 AM');
+    expect(formatDateTime('2026-12-01T12:00:00')).toBe('Dec 1, 2026, 12:00 PM');
+    expect(formatDateTime('2026-12-01T23:59:00')).toBe('Dec 1, 2026, 11:59 PM');
+  });
+  it('formatDateTime converts a UTC instant to local time (same instant as the local-parts date)', () => {
+    const d = new Date('2026-12-01T12:00:00Z'); // the same instant, read through the machine's own getters
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const expected = `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}, ${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+    expect(formatDateTime('2026-12-01T12:00:00Z')).toBe(expected);
+  });
+  it('formatDateTime does not depend on the faked "now": it formats the given instant', () => {
+    expect(formatDateTime('2020-02-29T18:30:00')).toBe('Feb 29, 2020, 6:30 PM');
+  });
+  it('formatDateTime is empty without a value', () => {
+    expect(formatDateTime(null)).toBe('');
+    expect(formatDateTime(undefined)).toBe('');
+    expect(formatDateTime('')).toBe('');
   });
 });
 

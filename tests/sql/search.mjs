@@ -27,8 +27,10 @@ export async function run() {
   ok(codes(await s(`"hi"; drop table items`)) === "O'BRIEN", 'quotes and SQL in the search text are only text');
   ok((await s("' or '1'='1")).length === 0, 'an injection-style search text matches nothing');
   ok((await one(A, `select count(*)::int as n from public.items`)).n > 0, 'the items table is still there after the injection-style searches');
-  ok((await as(A, `select code from public.search_items('x', null, $1)`, ['code; drop table items'])).length >= 0
-     && (await one(A, `select count(*)::int as n from public.items`)).n > 0, 'an unknown sort value is ignored (falls back to code order)');
+  const bySort = (await as(A, `select code from public.search_items('srch', null, $1)`, ['code; drop table items'])).map((r) => r.code);
+  const byCode = (await as(A, `select code from public.search_items('srch', null, 'code')`)).map((r) => r.code);
+  ok(bySort.length === 2 && bySort.join() === byCode.join(), 'an unknown sort value is ignored (falls back to code order: same rows, same order as sort "code")');
+  ok((await one(A, `select count(*)::int as n from public.items`)).n > 0, 'the items table is still there after the unknown sort value');
   ok((await s('   ')).length > 5, 'a blank search returns everything');
   ok((await as(A, `select code from public.search_items('srch', 'RED')`)).length === 2, 'colour filter is case-insensitive and combines with search');
   ok((await as(A, `select code from public.search_items(null, 'red; drop table items')`)).length === 0, 'a colour filter with SQL in it is only text');
@@ -71,5 +73,5 @@ export async function run() {
   ok((await im(10000, 0)).length === 200, 'item_movements: limit 10000 is clamped down to 200');
   ok((await im(5, -9)).map((r) => r.movement_id).join() === (await im(5, 0)).map((r) => r.movement_id).join(), 'item_movements: a negative offset is treated as 0');
   await db.exec(`delete from public.movements where note = 'bulk'`);
-  ok((await shop) !== null && (await as(A, `select * from public.item_movements('${it}')`)).length === 0, 'cleanup: the bulk movements (and their lines) are gone');
+  ok((await as(A, `select * from public.item_movements('${it}')`)).length === 0 && (await as(A, `select * from public.list_movements(p_shop_id => $1)`, [shop.id])).length === 0, 'cleanup: the bulk movements (and their lines) are gone');
 }

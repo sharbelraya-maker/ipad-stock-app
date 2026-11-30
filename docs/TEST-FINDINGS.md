@@ -6,7 +6,7 @@ Written by the test-writer agent from the SQL checks (T1). Nothing here has been
 
 | Lead | Status | Finding | Notes |
 |------|--------|---------|-------|
-| L1 CSV partial import / raw errors | confirmed (DB and client side), MINOR | F-01, F-08 | The RPC is atomic per call: one bad row rolls the whole batch back (asserted with counts). Batches 1..N-1 staying saved is by design and the UI error toast says so. What is wrong: raw Postgres text reaches the user. Client side (T2): `parseQty` and the CSV row validation let a huge number through, see F-08 |
+| L1 CSV partial import / raw errors | confirmed (DB and client side), MINOR | F-01, F-08 | The RPC is atomic per call: one bad row rolls the whole batch back (asserted with counts). Batches 1..N-1 staying saved is confirmed by E2E (T4 fix round, see below) and the UI does tell the user: the error toast says "Parts already imported are saved" and how to resume, and the green "Imported: N new items" line shows what was saved. What is wrong: raw Postgres text reaches the user. E2E `tests/e2e/settings.spec.ts` "L1: a bad row in batch 2 rolls back that batch only; the 500 rows of batch 1 stay saved and the toast says so": 503-row CSV, batch 2 holds a row with qty 3000000000 (passes the client check, F-08) -> partial commit confirmed: all 500 batch-1 items exist with stock 1, none of the 3 batch-2 items exist (the valid rows of that batch rolled back with the bad one). Severity stays MINOR: no wrong stock, the owner is told, and resuming with "Skip existing" is possible; but the file is half imported Client side (T2): `parseQty` and the CSV row validation let a huge number through, see F-08 |
 | L2 Add item toast on retry | confirmed, MAJOR (silent wrong stock on screen) | F-02 | E2E (T4): after a save whose answer is lost, changing the qty 4 -> 9 and saving again shows "Added 9 pcs to X (now 9)" in the toast and "+9 · now 9" in Saved just now, while the database holds 4 (one movement, the item screen says 4). Rule 5 itself holds: nothing is saved twice |
 | L3 Deactivated shops | confirmed, MINOR | F-03 | |
 | L4 Dates | confirmed, MINOR (owner decision) | F-05 | |
@@ -21,6 +21,7 @@ Written by the test-writer agent from the SQL checks (T1). Nothing here has been
 - Expected: a readable message for the user, like the other functions give ("Prices cannot be negative.", "Quantity for ... must be more than 0.").
 - Actual: `new row for relation "items" violates check constraint "items_cost_price_check"`, `value "3000000000" is out of range for type integer`, `invalid input syntax for type integer: "1.5"`, `numeric field overflow`, `invalid input syntax for type numeric: ""`. The whole batch is rolled back (good), but a user importing 1,200 rows sees the raw text and the earlier 500-row batches are already saved (the toast explains how to resume with "Skip existing").
 - Suggested fix: validate in `import_items` (negative price, qty limit, non-integers) and raise a message naming the row's code and colour, or return the bad rows instead of failing. Also map unknown PG errors in `toAppError`.
+- E2E evidence of the partial commit (L1): `tests/e2e/settings.spec.ts` "L1: a bad row in batch 2 rolls back that batch only; the 500 rows of batch 1 stay saved and the toast says so" (passes, records current behaviour: batch 1 saved, batch 2 not, toast and result line tell the user).
 - Test: `tests/sql/import.mjs`: "L1: import_items refuses a negative price with a readable message" and "L1: import_items refuses an overflow qty with a readable message" (KNOWN F-01). Atomicity is asserted by "R4: the whole batch rolled back".
 
 ### F-02 (L2, DB side): the "repeated" reply of receive_from_supplier describes the retry, not the saved delivery
@@ -28,9 +29,8 @@ Written by the test-writer agent from the SQL checks (T1). Nothing here has been
 - Steps: `receive_from_supplier('X', 'red', ..., 4 pieces, ref)` saves 4 (qty_after 4). Send it again with the same ref and 9 pieces.
 - Expected: `repeated: true` with the saved result: `qty_after = 4`, `created = true` (the first call created the item).
 - Actual: `repeated: true` but `qty_after = qty_before + 9 = 9` and `created = false`. Stock on hand stays 4 (rule 5 holds).
-- Suggested fix: on a repeat, return the saved line's quantity and qty_after, and whether the first call created the item.
 - E2E evidence (T4, L2 confirmed): the first Save is held so the server saves it (qty 4) and the browser gets no answer: red "Can't reach the database" toast, the entry stays. The owner changes the quantity to 9 and saves again with the same `clientRef`. The server returns `repeated: true` with `qty_after = 0 + 9`. The toast reads "Added 9 pcs to <code> - black (now 9)" and Saved just now shows "+9 · now 9". Database: qty_on_hand 4, one STOCK_IN line (4, before 0, after 4); the item screen shows On hand 4. So the owner is told 9 are in stock when 4 are.
-- Suggested fix (app and DB): on a repeat, return the saved quantity and qty_after (and `created`) from the first call; the screen should show those, or say "already saved: 4 pcs", instead of the form's quantity.
+- Suggested fix (app and DB): on a repeat, return the saved line's quantity, qty_after and `created` from the first call; the screen should show those, or say "already saved: 4 pcs", instead of the form's quantity.
 - Test: `tests/sql/idempotency.mjs` "L2 (DB side): the "repeated" reply describes the saved delivery" (KNOWN F-02). E2E: `tests/e2e/resilience.spec.ts` "L2: after a retry the screen shows the stock that was really saved" (`test.fail`, F-02) and "L2 current behaviour: the retry shows the NEW quantity (9) ..." (passes, records the wrong text and the right database).
 
 ### F-03 (L3): transfers to a deactivated shop are accepted
@@ -71,7 +71,7 @@ Written by the test-writer agent from the SQL checks (T1). Nothing here has been
 - Check of the "dev only" claim: `sharp` is in `devDependencies` and is imported only by `scripts/make-icons.mjs` (`npm run icons`), which renders the app's own SVG to PNG icons. Nothing in `src/` imports it, it isn't in the static export, and no untrusted images go through it. No runtime exposure.
 - Expected: a clean audit. Actual: 1 high (pre-existing, recorded in T0).
 - Suggested fix: bump `sharp` when convenient and re-run `npm run icons`, or accept it. Not worth a dependency change during the test pass.
-- Test: none (tooling).
+- Test: out of test scope (tooling / `npm audit`).
 
 ### F-08 (L1, client side): the CSV import sends quantities and prices the database cannot hold
 - Severity: MINOR (same effect as F-01; the owner sees raw text and earlier 500-row batches stay saved)
@@ -79,7 +79,7 @@ Written by the test-writer agent from the SQL checks (T1). Nothing here has been
 - Expected: the row is listed under "Rows that will be skipped" with a reason, like a negative price is.
 - Actual: `parseQty("3000000000")` returns 3000000000 and `prepareRows` accepts it as a valid row; merging adds quantities with no limit; prices are not range-checked. `import_items` then fails with a raw out-of-range message (F-01) and rolls back that batch.
 - Suggested fix: in `src/lib/csv.ts` mark a row invalid when qty (also after merging) is above 2147483647 or a price is above 9999999999.99. Optionally also cap in `parseQty`.
-- Test: `tests/unit/format.test.ts` "L1 / F-08: a quantity above the 32-bit integer limit is refused..." and `tests/unit/csv.test.ts` two "L1 / F-08" tests (it.fails); "current behaviour:" tests record today's behaviour.
+- Test: `tests/unit/format.test.ts` "L1 / F-08: a quantity above the 32-bit integer limit is refused..." and `tests/unit/csv.test.ts` two "L1 / F-08" tests (it.fails); "current behaviour:" tests record today's behaviour. End to end: `tests/e2e/settings.spec.ts` "L1: a bad row in batch 2 rolls back that batch only; ..." imports a 503-row CSV with a 3000000000 quantity in batch 2: the client accepts it, the database refuses batch 2 and batch 1 stays saved.
 
 ### F-09: round2 rounds 1.005 to 1.00, the database to 1.01
 - Severity: MINOR (one cent on a CSV price typed with 3 decimals)
@@ -107,7 +107,7 @@ Written by the test-writer agent from the SQL checks (T1). Nothing here has been
   - Adjust (empty and with a line): the two toggle buttons `button.min-h-[44px].rounded-lg` "Count (quantity)" (154.6 x 44) and "Item details" (119.8 x 44).
   - Settings: every shop's `button.btn.btn-ghost` "Rename" is 107.8 x 40 (one per shop).
 - Suggested fix: raise these to `min-h-[48px]` (and the Clear search button to 48 x 48, adding padding around the icon); `.btn` elsewhere already meets 48.
-- Test: `tests/e2e/ux.spec.ts` "UX: interactive elements are at least 48x48 px" for those 6 screens (test.fail, F-11); fixing the app turns each into an unexpected pass.
+- Test: `tests/e2e/ux.spec.ts` "UX: interactive elements are at least 48x48 px" for those 6 screens (test.fail, F-11); fixing the app turns each into an unexpected pass. Because `test.fail` would also hide a NEW undersized control on those screens, each of them also has a passing "UX: current behaviour (F-11): the undersized controls are exactly the known ones" test that compares the offenders (element + name + height, repeat count and width ignored) with the list above.
 
 ## Checked and fine (no finding)
 - UX (T5), no finding on any of the 15 screen states (every route plus the item sheet, the open shop and Type lists, the item picker results and screens with lines): qty and price inputs have inputmode numeric or decimal; no horizontal scroll in portrait; no native `<select>`; every button, link and input has an accessible name; dark mode loads with no console errors and a darker background than light mode. The checks are proven by a self-test that injects a bad element for each check.

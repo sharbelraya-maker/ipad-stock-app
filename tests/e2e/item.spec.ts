@@ -73,7 +73,7 @@ test.describe('Item screen', () => {
     await expect(page.getByRole('heading', { name: 'History', level: 1 })).toBeVisible();
   });
 
-  test('an item with no movement but its opening stock shows just that one entry; 0 stock shows 0', async ({ page }) => {
+  test('an item created with 0 stock has no movements: it shows 0 on hand and "No history yet."', async ({ page }) => {
     const item = await createItem({ qty: 0 });
     await page.goto(`/item/?id=${item.id}`);
     await expect(onHand(page)).toHaveText('0');

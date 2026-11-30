@@ -1,5 +1,5 @@
 // client_ref: repeated sends, and a ref reused across functions (lead L5).
-import { USER_A as A, USER_B as B, ok, known, one, mkItem, mkShop, qtyOf, integrityClean, countRows } from './harness.mjs';
+import { USER_A as A, USER_B as B, ok, known, one, mkItem, mkShop, qtyOf, integrityClean, countRows, errorOf } from './harness.mjs';
 
 export async function run() {
   console.log('\nIdempotency (client_ref) - lead L5');
@@ -31,22 +31,29 @@ export async function run() {
   const base = (await one(A, `select public.create_movement('STOCK_IN', null, null, 'plain', $1::jsonb, $2) as id`, [JSON.stringify([{ item_id: it, quantity: 1 }]), ref3])).id;
   const other = await mkItem(A, 'IDEM-OTHER', 'red', 0);
   const movs0 = await countRows('movements');
-  const sup = (await one(A, `select public.receive_from_supplier('IDEM-OTHER', 'red', '', 1, 2, 7, null, null, $1) as r`, [ref3])).r;
-  ok(sup.repeated === true && sup.movement_id === base && sup.item_id === it,
+  // errorOf: when F-04 is fixed (a clear error, or a real save) the run reports it instead of crashing
+  let sup = null;
+  await errorOf(async () => { sup = (await one(A, `select public.receive_from_supplier('IDEM-OTHER', 'red', '', 1, 2, 7, null, null, $1) as r`, [ref3])).r; });
+  const swallowed = sup !== null && sup.repeated === true;
+  if (swallowed) ok(sup.movement_id === base && sup.item_id === it,
     'L5 current behaviour: receive_from_supplier with a ref already used by create_movement reports "repeated" and returns THAT unrelated movement');
-  ok(await qtyOf(A, other) === 0 && await countRows('movements') === movs0, 'L5 current behaviour: ...and saves nothing (IDEM-OTHER stays at 0 pieces)');
-  known('F-04', sup.repeated === false && await qtyOf(A, other) === 7,
+  if (swallowed) ok(await qtyOf(A, other) === 0 && await countRows('movements') === movs0, 'L5 current behaviour: ...and saves nothing (IDEM-OTHER stays at 0 pieces)');
+  known('F-04', !swallowed && sup !== null ? sup.repeated === false && await qtyOf(A, other) === 7 : sup === null,
     'L5: a ref used by another movement does not swallow a different delivery (actual: silently saved nothing)');
   // reverse direction: ref first used by a supplier delivery, then create_movement
   const ref4 = 'cccccccc-0000-0000-0000-000000000004';
   const s1 = (await one(A, `select public.receive_from_supplier('IDEM-1', 'red', '', 5, 15, 3, null, null, $1) as r`, [ref4])).r;
-  const cm = (await one(A, `select public.create_movement('RECEIVE_BACK', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: other, quantity: 4 }]), ref4])).id;
-  ok(cm === s1.movement_id && await qtyOf(A, other) === 0, 'L5 current behaviour: create_movement with a ref used by a supplier delivery returns the delivery and saves nothing');
+  let cm = null;
+  await errorOf(async () => { cm = (await one(A, `select public.create_movement('RECEIVE_BACK', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: other, quantity: 4 }]), ref4])).id; });
+  known('F-04', cm === null || cm !== s1.movement_id, 'L5: a ref used by a supplier delivery does not swallow a RECEIVE_BACK (reverse direction)');
+  if (cm !== null) ok(cm === s1.movement_id && await qtyOf(A, other) === 0, 'L5 current behaviour: create_movement with a ref used by a supplier delivery returns the delivery and saves nothing');
   // ref across edit_item
   const ref5 = 'cccccccc-0000-0000-0000-000000000005';
   const ed = (await one(A, `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Edit via ref', 1, 2, 'why', null, $2) as id`, [other, ref5])).id;
-  const cm2 = (await one(A, `select public.create_movement('STOCK_IN', null, null, '', $1::jsonb, $2) as id`, [JSON.stringify([{ item_id: other, quantity: 4 }]), ref5])).id;
-  ok(cm2 === ed && await qtyOf(A, other) === 0, 'L5 current behaviour: create_movement with a ref used by edit_item returns the ITEM_EDIT and saves nothing');
+  let cm2 = null;
+  await errorOf(async () => { cm2 = (await one(A, `select public.create_movement('STOCK_IN', null, null, '', $1::jsonb, $2) as id`, [JSON.stringify([{ item_id: other, quantity: 4 }]), ref5])).id; });
+  known('F-04', cm2 === null || cm2 !== ed, 'L5: a ref used by edit_item does not swallow a STOCK_IN');
+  if (cm2 !== null) ok(cm2 === ed && await qtyOf(A, other) === 0, 'L5 current behaviour: create_movement with a ref used by edit_item returns the ITEM_EDIT and saves nothing');
 
   // supplier resend with a different qty: the reply must describe what was SAVED (DB side of lead L2)
   const ref6 = 'cccccccc-0000-0000-0000-000000000006';

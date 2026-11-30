@@ -230,6 +230,44 @@ test.describe('Settings: CSV import', () => {
     expect(items.map((i) => [i.code, i.color, i.qty_on_hand])).toEqual([[`${tag}a`, 'assorted', 3], [`${tag}b`, 'assorted', 4]]);
   });
 
+  // L1 evidence: the import runs in batches of 500 rows, one database call per batch (all-or-nothing each).
+  // A bad row in batch 2 (qty above the 32-bit limit, which the client does not catch: F-08) must leave batch 1 saved.
+  test('L1: a bad row in batch 2 rolls back that batch only; the 500 rows of batch 1 stay saved and the toast says so', async ({ page }) => {
+    test.setTimeout(120_000);
+    const tag = uniq();
+    const code = (i: number) => `${tag}r${String(i).padStart(4, '0')}`;
+    const batch1 = Array.from({ length: 500 }, (_, i) => code(i));
+    const batch2 = [code(500), code(501), code(502)];
+    const rows = [
+      ...batch1.map((c) => `${c},black,,1,2,1`),
+      `${batch2[0]},black,,1,2,1`, // valid, but in the same batch as the bad row
+      `${batch2[1]},black,,1,2,3000000000`, // passes the client check (F-08), refused by the database
+      `${batch2[2]},black,,1,2,1`,
+    ];
+    await openSettings(page);
+    await fileInput(page).setInputFiles(file(`big-${tag}.csv`, csv(rows)));
+    await expect(page.getByText(/items ready/)).toContainText('503 items ready');
+    await page.getByRole('button', { name: 'Import 503 items' }).click();
+    await dialogButton(page, 'Import').click();
+
+    // the error toast names the saved parts and tells the owner how to continue
+    await expect(toast(page, /Parts already imported are saved/)).toBeVisible();
+    await expect(toast(page, /Skip existing/)).toBeVisible();
+    // the screen reports what was saved before the failure
+    await expect(page.getByText('Imported: 500 new items, 0 existing updated, 0 skipped.')).toBeVisible();
+
+    // database: batch 1 is all there, none of batch 2 is (the whole second batch rolled back, including its valid rows)
+    const saved = await dbItemsWithCode(tag);
+    expect(saved.map((i) => i.code)).toEqual(batch1);
+    expect(saved.every((i) => i.qty_on_hand === 1)).toBe(true);
+    for (const c of batch2) expect(await dbItemsWithCode(c), `${c} (batch 2) was not saved`).toHaveLength(0);
+    // stock of batch 1 is booked through its movement: spot-check the first and last item
+    for (const c of [batch1[0], batch1[499]]) {
+      const item = saved.find((i) => i.code === c)!;
+      await expectConsistent(item.id);
+    }
+  });
+
   test('an empty file is refused with a message', async ({ page }) => {
     await openSettings(page);
     await fileInput(page).setInputFiles(file('empty.csv', ''));

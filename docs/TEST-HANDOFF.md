@@ -65,7 +65,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
 | T2 | Unit tests (Vitest) for `src/lib` + CSV validation | [x] |
 | T3 | E2E smoke flows (Playwright, iPad WebKit) | [x] |
 | T4 | E2E resilience: offline, drafts, double-submit (L2) | [x] |
-| T5 | iPad UX checks | [ ] |
+| T5 | iPad UX checks | [x] |
 | T6 | CI + findings report + PR | [ ] |
 
 ### T0. Setup + baseline

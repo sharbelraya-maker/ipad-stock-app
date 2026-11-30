@@ -97,7 +97,20 @@ Written by the test-writer agent from the SQL checks (T1). Nothing here has been
 - Suggested fix: map 23514, 22003 and 22P02 to readable text; show the original message only for the app's own codes (P0001, 22023, 42501, 23505 "already exists"); fall back to "Something went wrong." when there is no string message.
 - Test: `tests/unit/errors.test.ts` "L6 / F-10: ..." (it.fails, 6 cases); "current behaviour:" tests record what is shown today.
 
+### F-11: some tap targets are smaller than 48 px
+- Severity: MINOR (all are reachable and usable; they are just small for a finger on an iPad)
+- Steps: open each screen below in iPad portrait or landscape and measure the control (the T5 check uses 48 px, with 0.5 px tolerance).
+- Expected: every interactive element is at least 48 x 48 CSS px.
+- Actual (same in both orientations):
+  - Stock list (/) and the item sheet after typing a search: `button.absolute.right-2` "Clear search" is 42.5 x 42.5.
+  - Transfer out, with the shop list open: the dropdown's search box `input.field.!min-h-[44px]` "Filter options" is 44 high.
+  - Adjust (empty and with a line): the two toggle buttons `button.min-h-[44px].rounded-lg` "Count (quantity)" (154.6 x 44) and "Item details" (119.8 x 44).
+  - Settings: every shop's `button.btn.btn-ghost` "Rename" is 107.8 x 40 (one per shop).
+- Suggested fix: raise these to `min-h-[48px]` (and the Clear search button to 48 x 48, adding padding around the icon); `.btn` elsewhere already meets 48.
+- Test: `tests/e2e/ux.spec.ts` "UX: interactive elements are at least 48x48 px" for those 6 screens (test.fail, F-11); fixing the app turns each into an unexpected pass.
+
 ## Checked and fine (no finding)
+- UX (T5), no finding on any of the 15 screen states (every route plus the item sheet, the open shop and Type lists, the item picker results and screens with lines): qty and price inputs have inputmode numeric or decimal; no horizontal scroll in portrait; no native `<select>`; every button, link and input has an accessible name; dark mode loads with no console errors and a darker background than light mode. The checks are proven by a self-test that injects a bad element for each check.
 - Voids of STOCK_IN, RECEIVE_BACK, TRANSFER_OUT and ADJUSTMENT (both directions) restore stock and leave integrity clean; a void after a price change keeps the snapshot prices.
 - `import_items`: blank or null prices import as 0.00; a negative qty becomes 0; `skip` with `p_update_prices` updates prices and not stock; duplicates in one batch merge.
 - `edit_item` repeated with the same ref logs once. Backup log rules, RLS, column grants (`shops.owner_id`) and `restore_finish` (service role only) hold.

@@ -66,7 +66,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
 | T3 | E2E smoke flows (Playwright, iPad WebKit) | [x] |
 | T4 | E2E resilience: offline, drafts, double-submit (L2) | [x] |
 | T5 | iPad UX checks | [x] |
-| T6 | CI + findings report + PR | [ ] |
+| T6 | CI + findings report + PR | [x] |
 
 ### T0. Setup + baseline
 - Run `npm ci` natively on Windows (an earlier install from a VM was interrupted, so `node_modules/.bin` is missing). Then run `npm run test:sql`, `npm run lint` and `npm run build`.

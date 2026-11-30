@@ -73,5 +73,6 @@ export async function run() {
   ok((await im(10000, 0)).length === 200, 'item_movements: limit 10000 is clamped down to 200');
   ok((await im(5, -9)).map((r) => r.movement_id).join() === (await im(5, 0)).map((r) => r.movement_id).join(), 'item_movements: a negative offset is treated as 0');
   await db.exec(`delete from public.movements where note = 'bulk'`);
-  ok((await as(A, `select * from public.item_movements('${it}')`)).length === 0 && (await as(A, `select * from public.list_movements(p_shop_id => $1)`, [shop.id])).length === 0, 'cleanup: the bulk movements (and their lines) are gone');
+  const bulkLeft = Number((await db.query(`select count(*)::int as n from public.movements where note = 'bulk'`)).rows[0].n);
+  ok((await as(A, `select * from public.item_movements('${it}')`)).length === 0 && bulkLeft === 0, 'cleanup: the bulk movements (and their lines) are gone');
 }

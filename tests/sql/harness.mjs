@@ -25,6 +25,11 @@ export async function errorOf(fn) {
   try { await fn(); return null; } catch (e) { return String(e.message); }
 }
 
+// True when an errorOf() message is a real refusal by the app, not a mistake in the test's own SQL.
+// Used by known() checks whose "fixed" state is "the call is refused", so a broken test can't pass as a fix.
+export const isAppRefusal = (err) =>
+  err !== null && !/syntax error|does not exist|invalid input syntax|cannot cast|is ambiguous/i.test(err);
+
 // A known finding (see docs/TEST-FINDINGS.md). `cond` is the CORRECT behaviour.
 // While the app is wrong it prints KNOWN and is counted separately, so the suite stays green.
 // Once the app is fixed it counts as a pass and tells you to close the finding.

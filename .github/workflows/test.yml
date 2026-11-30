@@ -1,0 +1,68 @@
+# Runs the test suite on every pull request: SQL checks (in-memory Postgres), types, unit tests and the build.
+# The Playwright E2E suite (WebKit, iPad) only runs from the "Run workflow" button, to stay well inside
+# the free 2,000 GitHub Actions minutes per month. No secrets needed: nothing here touches the live database.
+name: Tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      e2e:
+        description: 'Also run the Playwright E2E suite (iPad WebKit, ~5 min)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: SQL checks
+        run: npm run test:sql
+      - name: Types
+        run: npm run lint
+      - name: Unit tests
+        run: npx vitest run
+      - name: Build
+        run: npm run build
+
+  e2e:
+    if: github.event_name == 'workflow_dispatch' && inputs.e2e
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install WebKit
+        run: npx playwright install --with-deps webkit
+      - name: E2E (iPad portrait + landscape)
+        run: npx playwright test
+        env:
+          CI: 'true'
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

@@ -1,5 +1,5 @@
 // Movement dates (lead L4): any date is accepted, including the future and the far past.
-import { USER_A as A, ok, known, as, one, mkItem, mkShop, move, qtyOf, integrityClean, errorOf } from './harness.mjs';
+import { USER_A as A, ok, known, as, one, mkItem, mkShop, move, qtyOf, integrityClean, errorOf, isAppRefusal } from './harness.mjs';
 
 const iso = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d));
 
@@ -16,9 +16,11 @@ export async function run() {
   let future = null; let past = null;
   const futureErr = await errorOf(async () => { future = await move(A, 'TRANSFER_OUT', shop.id, '2099-12-31', 'future', [{ item_id: it, quantity: 2 }]); });
   const pastErr = await errorOf(async () => { past = await move(A, 'RECEIVE_BACK', shop.id, '1900-01-01', 'far past', [{ item_id: it, quantity: 3 }]); });
-  known('F-05', futureErr !== null && pastErr !== null,
+  known('F-05', isAppRefusal(futureErr) && isAppRefusal(pastErr),
     'L4: a future or implausibly old movement date is refused (actual: accepted; the intended rule is for the owner to decide)');
-  if (future === null || past === null) return; // the app now refuses these dates: the current-behaviour checks below no longer apply
+  // Every check below needs the 2099 and 1900 movements (including the History sort/filter ones), so once the app
+  // refuses those dates they no longer apply; the F-05 known() above then reports the fix.
+  if (future === null || past === null) return;
   const futureRow = await one(A, `select date from public.movements where id = $1`, [future]);
   const pastRow = await one(A, `select date from public.movements where id = $1`, [past]);
   ok(iso(futureRow.date) === '2099-12-31', 'L4 current behaviour: a movement dated 2099-12-31 (future) is accepted');

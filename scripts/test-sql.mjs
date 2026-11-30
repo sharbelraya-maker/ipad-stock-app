@@ -68,7 +68,7 @@ const editId = (await one(USER_A, `select public.edit_item($1, '123', 'black', '
 ok((await one(USER_A, `select selling_price from public.items where id = $1`, [itemA])).selling_price === '31.00', 'R8: Item details edit saved');
 const editMov = await one(USER_A, `select type, note, changes, line_count from public.movements where id = $1`, [editId]);
 ok(editMov.type === 'ITEM_EDIT' && editMov.note === 'New price list' && Object.keys(editMov.changes).join(',') === 'description,selling_price'
-   && String(editMov.changes.selling_price.old) === '29.99' && String(editMov.changes.selling_price.new).replace(/.0+$/, '') === '31', `R8: edit logged in History with old -> new: ${JSON.stringify(editMov.changes)}`);
+   && String(editMov.changes.selling_price.old) === '29.99' && String(editMov.changes.selling_price.new).replace(/\.0+$/, '') === '31', `R8: edit logged in History with old -> new: ${JSON.stringify(editMov.changes)}`);
 ok((await one(USER_A, `select qty_on_hand from public.items where id = $1`, [itemA])).qty_on_hand === 20, 'R8: editing details does not change stock');
 await expectError(() => as(USER_A, `select public.edit_item($1, '123', 'black', 'Linen shirt long sleeve', 10.5, 31, 'again')`, [itemA]), 'Nothing changed', 'R8: edit with no change refused');
 await expectError(() => as(USER_A, `select public.edit_item($1, '123', 'white', '', 10.5, 31, 'oops')`, [itemA]), 'already exists', 'R6: edit to an existing code + color refused');

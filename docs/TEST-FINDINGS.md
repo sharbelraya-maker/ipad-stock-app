@@ -1,12 +1,21 @@
 # Test findings
 
-Written by the test-writer agent from the SQL checks (T1). Nothing here has been fixed. Each finding has a test marked as known (`KNOWN F-xx` in `npm run test:sql`): it doesn't fail the suite, and reports itself as fixed once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix IDs only after the owner approves them.
+Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Nothing here has been fixed.** Each finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
+
+## Summary by severity
+
+| Severity | Findings |
+|----------|----------|
+| CRITICAL | none |
+| MAJOR | F-02 (L2): after a retry, Add item shows the new quantity while the database holds the first save |
+| MINOR | F-01 (L1/L6) raw Postgres errors from `import_items` · F-03 (L3) transfers to a deactivated shop accepted · F-05 (L4) any date accepted (owner decision) · F-06 `create_movement` accepts ITEM_EDIT · F-08 (L1) CSV sends quantities/prices the DB can't hold · F-09 `round2(1.005)` ≠ DB rounding · F-10 (L6) `toAppError` shows raw Postgres text · F-11 tap targets under 48 px |
+| NIT | F-04 (L5) `client_ref` reused across functions · F-07 `npm audit` high in dev-only `sharp` |
 
 ## Leads
 
 | Lead | Status | Finding | Notes |
 |------|--------|---------|-------|
-| L1 CSV partial import / raw errors | confirmed (DB and client side), MINOR | F-01, F-08 | The RPC is atomic per call: one bad row rolls the whole batch back (asserted with counts). Batches 1..N-1 staying saved is confirmed by E2E (T4 fix round, see below) and the UI does tell the user: the error toast says "Parts already imported are saved" and how to resume, and the green "Imported: N new items" line shows what was saved. What is wrong: raw Postgres text reaches the user. E2E `tests/e2e/settings.spec.ts` "L1: a bad row in batch 2 rolls back that batch only; the 500 rows of batch 1 stay saved and the toast says so": 503-row CSV, batch 2 holds a row with qty 3000000000 (passes the client check, F-08) -> partial commit confirmed: all 500 batch-1 items exist with stock 1, none of the 3 batch-2 items exist (the valid rows of that batch rolled back with the bad one). Severity stays MINOR: no wrong stock, the owner is told, and resuming with "Skip existing" is possible; but the file is half imported Client side (T2): `parseQty` and the CSV row validation let a huge number through, see F-08 |
+| L1 CSV partial import / raw errors | confirmed (DB and client side), MINOR | F-01, F-08 | The RPC is atomic per call: one bad row rolls the whole batch back (asserted with counts). Batches 1..N-1 staying saved is confirmed by E2E (T4 fix round, see below) and the UI does tell the user: the error toast says "Parts already imported are saved" and how to resume, and the green "Imported: N new items" line shows what was saved. What is wrong: raw Postgres text reaches the user. E2E `tests/e2e/settings.spec.ts` "L1: a bad row in batch 2 rolls back that batch only; the 500 rows of batch 1 stay saved and the toast says so": 503-row CSV, batch 2 holds a row with qty 3000000000 (passes the client check, F-08) -> partial commit confirmed: all 500 batch-1 items exist with stock 1, none of the 3 batch-2 items exist (the valid rows of that batch rolled back with the bad one). Severity stays MINOR: no wrong stock, the owner is told, and resuming with "Skip existing" is possible; but the file is half imported. Client side (T2): `parseQty` and the CSV row validation let a huge number through, see F-08 |
 | L2 Add item toast on retry | confirmed, MAJOR (silent wrong stock on screen) | F-02 | E2E (T4): after a save whose answer is lost, changing the qty 4 -> 9 and saving again shows "Added 9 pcs to X (now 9)" in the toast and "+9 · now 9" in Saved just now, while the database holds 4 (one movement, the item screen says 4). Rule 5 itself holds: nothing is saved twice |
 | L3 Deactivated shops | confirmed, MINOR | F-03 | |
 | L4 Dates | confirmed, MINOR (owner decision) | F-05 | |
@@ -47,7 +56,7 @@ Written by the test-writer agent from the SQL checks (T1). Nothing here has been
 - Expected: the second call does not report success for something it didn't save.
 - Actual: the second call returns the first movement (`repeated: true`) and saves nothing; no error is shown.
 - Suggested fix: on a repeat, check that type and item match the request, otherwise raise an error. The client makes a fresh ref per form, so this is low risk today.
-- Test: `tests/sql/idempotency.mjs` three "L5 current behaviour: ..." checks and "L5: a ref used by another movement does not swallow a different delivery" (KNOWN F-04).
+- Test: `tests/sql/idempotency.mjs` "L5 current behaviour: ..." checks and three KNOWN F-04 checks: "L5: a ref used by another movement does not swallow a different delivery", "L5: a ref used by a supplier delivery does not swallow a RECEIVE_BACK (reverse direction)" and "L5: a ref used by edit_item does not swallow a STOCK_IN".
 
 ### F-05 (L4): any movement date is accepted
 - Severity: MINOR (needs the owner's decision on the intended rule)

@@ -1,0 +1,78 @@
+# Test findings
+
+Written by the test-writer agent from the SQL checks (T1). Nothing here has been fixed. Each finding has a test marked as known (`KNOWN F-xx` in `npm run test:sql`): it doesn't fail the suite, and reports itself as fixed once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix IDs only after the owner approves them.
+
+## Leads
+
+| Lead | Status | Finding | Notes |
+|------|--------|---------|-------|
+| L1 CSV partial import / raw errors | confirmed (DB side), MINOR | F-01 | The RPC is atomic per call: one bad row rolls the whole batch back (asserted with counts). Batches 1..N-1 staying saved is by design and the UI error toast says so. What is wrong: raw Postgres text reaches the user. Whether `parseQty` lets a huge number through the CSV screen is still to check in T2 |
+| L2 Add item toast on retry | open: T4 (DB side confirmed, see F-02) | F-02 | `receive_from_supplier` answers a repeated `client_ref` with `qty_after = qty_before + the NEW qty`. What the toast and the stock show on screen is tested in T4 |
+| L3 Deactivated shops | confirmed, MINOR | F-03 | |
+| L4 Dates | confirmed, MINOR (owner decision) | F-05 | |
+| L5 `client_ref` across functions | confirmed, NIT | F-04 | |
+| L6 Raw Postgres messages | open: T2 (`toAppError`); DB side see F-01 | F-01 | The database raises raw text for import overflow, negative price and empty-string numbers; T2 checks which of these the client maps |
+
+## Findings
+
+### F-01 (L1, L6): import_items returns raw Postgres errors
+- Severity: MINOR
+- Steps: call `import_items` with a row whose `cost_price` or `selling_price` is negative, whose `qty` is 3000000000 or 1.5, whose price is 99999999999, or whose price/qty is an empty string `""` (not null).
+- Expected: a readable message for the user, like the other functions give ("Prices cannot be negative.", "Quantity for ... must be more than 0.").
+- Actual: `new row for relation "items" violates check constraint "items_cost_price_check"`, `value "3000000000" is out of range for type integer`, `invalid input syntax for type integer: "1.5"`, `numeric field overflow`, `invalid input syntax for type numeric: ""`. The whole batch is rolled back (good), but a user importing 1,200 rows sees the raw text and the earlier 500-row batches are already saved (the toast explains how to resume with "Skip existing").
+- Suggested fix: validate in `import_items` (negative price, qty limit, non-integers) and raise a message naming the row's code and colour, or return the bad rows instead of failing. Also map unknown PG errors in `toAppError`.
+- Test: `tests/sql/import.mjs`: "L1: import_items refuses a negative price with a readable message" and "L1: import_items refuses an overflow qty with a readable message" (KNOWN F-01). Atomicity is asserted by "R4: the whole batch rolled back".
+
+### F-02 (L2, DB side): the "repeated" reply of receive_from_supplier describes the retry, not the saved delivery
+- Severity: MAJOR (a wrong number can reach the user; stock itself stays right)
+- Steps: `receive_from_supplier('X', 'red', ..., 4 pieces, ref)` saves 4 (qty_after 4). Send it again with the same ref and 9 pieces.
+- Expected: `repeated: true` with the saved result: `qty_after = 4`, `created = true` (the first call created the item).
+- Actual: `repeated: true` but `qty_after = qty_before + 9 = 9` and `created = false`. Stock on hand stays 4 (rule 5 holds).
+- Suggested fix: on a repeat, return the saved line's quantity and qty_after, and whether the first call created the item.
+- Test: `tests/sql/idempotency.mjs` "L2 (DB side): the "repeated" reply describes the saved delivery" (KNOWN F-02). The on-screen effect is checked in T4.
+
+### F-03 (L3): transfers to a deactivated shop are accepted
+- Severity: MINOR
+- Steps: deactivate a shop (`update shops set active = false`), then `create_movement('TRANSFER_OUT', shop, ...)` or `RECEIVE_BACK`.
+- Expected: new transfers to a deactivated shop are refused.
+- Actual: both are saved and stock changes. Only the UI hides deactivated shops, so a stale open screen can still send to one.
+- Suggested fix: in `create_movement`, require `shops.active` for TRANSFER_OUT (new migration `0002_*.sql`). Ask the owner whether RECEIVE_BACK from an inactive shop must stay allowed.
+- Test: `tests/sql/shops.mjs` "L3 current behaviour: ..." and "L3: transfer out to a deactivated shop is refused" (KNOWN F-03).
+
+### F-04 (L5): a client_ref used by one function swallows a different call in another
+- Severity: NIT (only if the client reuses a ref across screens)
+- Steps: `create_movement(..., ref)`, then `receive_from_supplier(..., ref)` for a different item. Also `receive_from_supplier` then `create_movement`, and `edit_item` then `create_movement`, with the same ref.
+- Expected: the second call does not report success for something it didn't save.
+- Actual: the second call returns the first movement (`repeated: true`) and saves nothing; no error is shown.
+- Suggested fix: on a repeat, check that type and item match the request, otherwise raise an error. The client makes a fresh ref per form, so this is low risk today.
+- Test: `tests/sql/idempotency.mjs` three "L5 current behaviour: ..." checks and "L5: a ref used by another movement does not swallow a different delivery" (KNOWN F-04).
+
+### F-05 (L4): any movement date is accepted
+- Severity: MINOR (needs the owner's decision on the intended rule)
+- Steps: `create_movement(..., '2099-12-31', ...)` and `'1900-01-01'`; same through `receive_from_supplier` and `edit_item`.
+- Expected: unknown; README and CLAUDE.md state no date rule. A future or very old date is most likely a typo.
+- Actual: all accepted and stock applies. History sorts by that date, so a 2099 movement stays on top of History.
+- Suggested fix: decide the rule with the owner (for example not after today, not before 2000) and enforce it in the functions, or only warn in the UI.
+- Test: `tests/sql/dates.mjs` "L4 current behaviour: ..." (asserts today's behaviour) and "L4: a future or implausibly old movement date is refused" (KNOWN F-05; the expectation is a proposal).
+
+### F-06: create_movement accepts type ITEM_EDIT and moves stock
+- Severity: MINOR (not reachable from the UI; needs a signed-in user calling the API directly)
+- Steps: as a signed-in user, `select create_movement('ITEM_EDIT', null, null, 'x', '[{"item_id": "<id>", "quantity": 5}]')`.
+- Expected: refused. Rule 8: ITEM_EDIT never moves stock and can't be voided; only `edit_item` makes one.
+- Actual: saved as an ITEM_EDIT movement that adds 5 pieces (treated like a stock-in). `void_movement` refuses it, so that stock can only be corrected with another movement. `stock_integrity_issues()` stays clean because it counts the line.
+- Suggested fix: in `create_movement` allow only the four stock types, in a `0002_*.sql`.
+- Test: `tests/sql/rules.mjs` "R8: create_movement refuses type ITEM_EDIT" (KNOWN F-06).
+
+### F-07: `npm audit` reports 1 high in the `sharp` dev dependency
+- Severity: NIT
+- Steps: `npm audit` (sharp 0.34.5; libvips, libheif and librsvg advisories; the fix is sharp 0.35.6, a breaking change).
+- Check of the "dev only" claim: `sharp` is in `devDependencies` and is imported only by `scripts/make-icons.mjs` (`npm run icons`), which renders the app's own SVG to PNG icons. Nothing in `src/` imports it, it isn't in the static export, and no untrusted images go through it. No runtime exposure.
+- Expected: a clean audit. Actual: 1 high (pre-existing, recorded in T0).
+- Suggested fix: bump `sharp` when convenient and re-run `npm run icons`, or accept it. Not worth a dependency change during the test pass.
+- Test: none (tooling).
+
+## Checked and fine (no finding)
+- Voids of STOCK_IN, RECEIVE_BACK, TRANSFER_OUT and ADJUSTMENT (both directions) restore stock and leave integrity clean; a void after a price change keeps the snapshot prices.
+- `import_items`: blank or null prices import as 0.00; a negative qty becomes 0; `skip` with `p_update_prices` updates prices and not stock; duplicates in one batch merge.
+- `edit_item` repeated with the same ref logs once. Backup log rules, RLS, column grants (`shops.owner_id`) and `restore_finish` (service role only) hold.
+- `_`, `%`, `\` and quotes in search text are literal; limits and offsets are clamped (search 1..500, history 1..200, offset at least 0).

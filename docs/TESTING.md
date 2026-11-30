@@ -4,7 +4,7 @@
 
 | What | Command | Notes |
 |------|---------|-------|
-| SQL | `npm run test:sql` | `scripts/test-sql.mjs`: runs `0001_init.sql` + seed on in-memory Postgres (PGlite) |
+| SQL | `npm run test:sql` | `scripts/test-sql.mjs` (runner + core checks) and `tests/sql/*.mjs` (one file per area, shared helpers in `harness.mjs`): runs `0001_init.sql` + seed on in-memory Postgres (PGlite). Prints `N passed, 0 failed, K known findings`; a `KNOWN F-xx` line is a recorded app finding and does not fail the run |
 | Types | `npm run lint` | `tsc --noEmit`; also type-checks `tests/` and the configs |
 | Unit | `npm run test:unit` (`npx vitest run`) | Vitest, `tests/unit/**/*.test.ts`, pure logic in `src/lib` |
 | E2E | `npm run test:e2e` (`npx playwright test`) | Playwright, WebKit "iPad (gen 7)" in portrait and landscape. Starts `node scripts/demo-server.mjs --build --port 8787` (or reuses a running one locally) |
@@ -30,21 +30,23 @@ The demo DB is in memory and reset on every server start. E2E tests create their
 | `npm run build` | ok, 10 static routes |
 | Vitest / Playwright | added in T0 (vitest 5.1.2, @playwright/test 1.65.1, WebKit 27.2); no tests yet |
 
+After T1: `npm run test:sql` runs 279 checks: 272 passed, 0 failed, 7 known-finding checks (F-01 to F-06, see `docs/TEST-FINDINGS.md`).
+
 ## Rule → check
 
-Each business rule in CLAUDE.md and the checks that would catch it breaking. Filled in from T1 onwards.
+Each business rule in CLAUDE.md and the checks that would catch it breaking. Check names are the start of the text printed by `npm run test:sql`; filter with `npm run test:sql | grep "R5:"`. Checks that record a known finding start with `KNOWN F-xx` in the output (see `docs/TEST-FINDINGS.md`).
 
 | Rule | Checks |
 |------|--------|
-| 1 Stock changes only through functions | |
-| 2 qty_on_hand = sum of non-voided lines | |
-| 3 Never below 0 | |
-| 4 All-or-nothing | |
-| 5 client_ref saves once | |
-| 6 Unique code + colour | |
-| 7 Shop rules per type | |
-| 8 ITEM_EDIT | |
-| 9 Price snapshots | |
-| 10 ADJUSTMENT differences | |
-| 11 RLS | |
-| 12 Money numeric(12,2) | |
+| 1 Stock changes only through functions | R1: qty_on_hand cannot be edited directly; R1: movements cannot be inserted directly; R1: items cannot be inserted without the create function; R1: items cannot be deleted; R1: movement lines cannot be inserted/updated/deleted directly; R1: movements cannot be updated/deleted directly; R1/R11: restore_finish is not callable by authenticated users |
+| 2 qty_on_hand = sum of non-voided lines | R2: integrity check: qty_on_hand matches history; R2: integrity clean after voiding a STOCK_IN / RECEIVE_BACK / TRANSFER_OUT / downward and upward ADJUSTMENT; R2: integrity clean after 80 random operations; R2: seeded stock matches its movement history |
+| 3 Never below 0 | R3: over-transfer blocked with item name; R3: void that would make stock negative is blocked; R3: voiding an upward ADJUSTMENT is blocked when it would make stock negative; R3: the items table has a check constraint: qty_on_hand >= 0; R3: a transfer of exactly the stock on hand is allowed; R3: a negative counted quantity is refused |
+| 4 All-or-nothing | R4: failed transfer changed nothing (all-or-nothing); R4: a void with one impossible line is refused (+ the other line not reversed); R4: the whole batch rolled back (import with one bad row); R4: refused movements leave no header or line rows |
+| 5 client_ref saves once | R5: same entry sent twice is saved once (4 -> 5, not 6); R5: same delivery sent twice is saved once; R5: edit_item with the same client_ref returns the first edit and logs it once; R5: create_movement resent with a different qty returns the first one; R5/R11: a client_ref is scoped to its owner; L5 current behaviour: ... (cross-function reuse) |
+| 6 Unique code + colour | R6: duplicate code+color is refused (case/space-insensitive); R6: another user may have the same code; R6: edit to an existing code + color refused; R6: the unique index refuses code+colour duplicates; R6: existing item matched case/space-insensitively; R6: the same item twice in a batch is one item |
+| 7 Shop rules per type | R7: transfer needs a shop; R7: stock in has no shop; R7: can't use another user's shop; R7: RECEIVE_BACK needs a shop; R7: ADJUSTMENT has no shop; R7: the table refuses a TRANSFER_OUT without a shop / an ADJUSTMENT that has a shop |
+| 8 ITEM_EDIT | R8: Item details edit saved; R8: edit logged in History with old -> new; R8: editing details does not change stock; R8: edit with no change refused; R8: edit needs a reason; R8: item edits cannot be voided; R8: an ITEM_EDIT line stores quantity 0 and the same qty before and after; R8: create_movement refuses type ITEM_EDIT (KNOWN F-06) |
+| 9 Price snapshots | R9: movement cost/selling totals use price snapshot; R9: void after a price change keeps the line snapshot prices; R9: a new movement snapshots the new prices; R9: older lines keep the old cost |
+| 10 ADJUSTMENT differences | R10: unchanged item skipped; lines store the difference; R10: adjustment with no difference refused; R10: an ADJUSTMENT line stores counted qty, qty before/after and the difference; R10: the same item twice in a count is refused; R10: voiding an ADJUSTMENT that lowered / raised stock |
+| 11 RLS | R11: user B cannot see user A items; R11: anonymous visitors cannot read items; R11: a user can't insert a backup_log row with source 'github'; R11: a user can read the GitHub backup rows / can't see other users' backup rows; R11: item_movements / list_movements return nothing for another user's item; R11: a direct update of shops.owner_id is refused; R11: user B cannot edit/move/void user A's item or movement |
+| 12 Money numeric(12,2) | R12: items and movement_lines prices are numeric(12,2); R12: totals are exact decimals, not floats; R12: prices are rounded as decimals; R12: prices are rounded to 2 decimals as numeric (import) |

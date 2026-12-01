@@ -109,7 +109,8 @@ You'll create three free accounts. Your friend can create them with their email 
 2. Open the file `supabase/migrations/0001_init.sql` from this project, copy **all** of it and paste it into the editor.
 3. Click **Run**. You should see "Success. No rows returned".
 4. Do the same with the next numbered file, `supabase/migrations/0002_import_validation.sql` (new query, paste all of it, **Run**). It only replaces the CSV import function so it explains a bad row in plain words; it changes no table and no stock, and is safe to run again. If you set the database up before this file existed, run it once now.
-5. Check: left menu → **Table Editor** shows `items`, `shops`, `movements`, `movement_lines` and `backup_log`, each with an "RLS enabled" mark.
+5. Then `supabase/migrations/0003_transfer_out_active_shop.sql` the same way. It makes the database refuse a transfer out to a deactivated shop. Run the files in number order; running one twice is harmless, but if you ever run 0001 again, run 0003 again after it (0001 puts back the old transfer check).
+6. Check: left menu → **Table Editor** shows `items`, `shops`, `movements`, `movement_lines` and `backup_log`, each with an "RLS enabled" mark.
 
 ### Step 4 — Supabase: the login (one user only)
 
@@ -176,7 +177,7 @@ The login stays remembered. After an iPad reset, just sign in again: all data li
 
 ## 4. First use
 
-1. **Settings → Shops**: add the shops (e.g. "Downtown", "Mall"). You can rename or deactivate them later. Deactivated shops disappear from new transfers but stay in the history.
+1. **Settings → Shops**: add the shops (e.g. "Downtown", "Mall"). You can rename or deactivate them later. Deactivated shops disappear from new transfers (the database refuses a transfer out to one, even from a screen that was already open) but stay in the history, and goods coming back from one can still be received.
 2. **Bring in the current stock** from the POS:
    - Export the stock list from Retailman as CSV (a spreadsheet saved as `.csv` works too).
    - Settings → **Import items from CSV** → **Choose CSV file**.

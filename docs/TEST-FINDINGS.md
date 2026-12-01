@@ -1,6 +1,6 @@
 # Test findings
 
-Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-08, F-10); everything else is still open.** Each finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
+Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-03, F-08, F-10); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
 
 ## Summary by severity
 
@@ -8,7 +8,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 |----------|----------|
 | CRITICAL | none |
 | MAJOR | F-02 (L2): after a retry, Add item shows the new quantity while the database holds the first save |
-| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · F-03 (L3) transfers to a deactivated shop accepted · F-05 (L4) any date accepted (owner decision) · F-06 `create_movement` accepts ITEM_EDIT · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · F-12 a movement over 2,147,483,647 pieces overflows `total_qty` · F-13 (candidate) `NaN` prices are stored |
+| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · F-06 `create_movement` accepts ITEM_EDIT · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · F-12 a movement over 2,147,483,647 pieces overflows `total_qty` · F-13 (candidate) `NaN` prices are stored |
 | NIT | F-04 (L5) `client_ref` reused across functions · F-07 `npm audit` high in dev-only `sharp` |
 
 ## Leads
@@ -17,7 +17,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 |------|--------|---------|-------|
 | L1 CSV partial import / raw errors | confirmed (DB and client side), MINOR; raw text and client limits **fixed** (F-01, F-08), partial import by batch stays by design | F-01, F-08 | The RPC is atomic per call: one bad row rolls the whole batch back (asserted with counts). Batches 1..N-1 staying saved is confirmed by E2E (T4 fix round, see below) and the UI does tell the user: the error toast says "Parts already imported are saved" and how to resume, and the green "Imported: N new items" line shows what was saved. What was wrong: raw Postgres text reached the user (fixed, F-01 / F-10). E2E `tests/e2e/settings.spec.ts` "L1: a failing batch 2 rolls back that batch only; the 500 rows of batch 1 stay saved and the toast says so in plain words": 503-row CSV in "Add quantity" mode where batch 2 holds a row that pushes an existing item (2,000,000,000 on hand) past the integer limit (the original trigger, a 3000000000 quantity, is now caught by the preview, F-08) -> partial commit confirmed: all 500 batch-1 items exist with stock 1, none of the 3 batch-2 items exist (the valid rows of that batch rolled back with the bad one), the toast reads "A number is too large..." with no raw text. Severity stays MINOR: no wrong stock, the owner is told, and resuming with "Skip existing" is possible; but the file is half imported. Client side (T2): `parseQty` and the CSV row validation let a huge number through; fixed, see F-08 |
 | L2 Add item toast on retry | confirmed, MAJOR (silent wrong stock on screen) | F-02 | E2E (T4): after a save whose answer is lost, changing the qty 4 -> 9 and saving again shows "Added 9 pcs to X (now 9)" in the toast and "+9 · now 9" in Saved just now, while the database holds 4 (one movement, the item screen says 4). Rule 5 itself holds: nothing is saved twice |
-| L3 Deactivated shops | confirmed, MINOR | F-03 | |
+| L3 Deactivated shops | confirmed, MINOR, fixed | F-03 | TRANSFER_OUT refused (0003); RECEIVE_BACK still allowed |
 | L4 Dates | confirmed, MINOR (owner decision) | F-05 | |
 | L5 `client_ref` across functions | confirmed, NIT | F-04 | |
 | L6 Raw Postgres messages | confirmed, MINOR; **fixed** | F-01, F-10 | Was: `toAppError` passed 23514 through as raw text and showed any other unmapped error (22003 overflow, 22P02, unknown) as is. Now fixed: `tests/unit/errors.test.ts` "L6 / F-10: no raw Postgres text for ..." (6 cases) and the E2E toast check in the L1 test. Network, 23505 (items, shops), 23503 and sign-out were mapped properly before and still are |
@@ -44,12 +44,13 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 - Test: `tests/sql/idempotency.mjs` "L2 (DB side): the "repeated" reply describes the saved delivery" (KNOWN F-02). E2E: `tests/e2e/resilience.spec.ts` "L2: after a retry the screen shows the stock that was really saved" (`test.fail`, F-02) and "L2 current behaviour: the retry shows the NEW quantity (9) ..." (passes, records the wrong text and the right database).
 
 ### F-03 (L3): transfers to a deactivated shop are accepted
+- **Status: Fixed** on branch `fix/F-03-inactive-shop-transfer` (migration `0003_transfer_out_active_shop.sql`; see `docs/TROUBLESHOOTING.md`). TRANSFER_OUT to a deactivated shop is refused; RECEIVE_BACK stays allowed, owner to confirm. The text below is the original finding.
 - Severity: MINOR
 - Steps: deactivate a shop (`update shops set active = false`), then `create_movement('TRANSFER_OUT', shop, ...)` or `RECEIVE_BACK`.
 - Expected: new transfers to a deactivated shop are refused.
 - Actual: both are saved and stock changes. Only the UI hides deactivated shops, so a stale open screen can still send to one.
 - Suggested fix: in `create_movement`, require `shops.active` for TRANSFER_OUT (new migration `0002_*.sql`). Ask the owner whether RECEIVE_BACK from an inactive shop must stay allowed.
-- Test: `tests/sql/shops.mjs` "L3 current behaviour: ..." and "L3: transfer out to a deactivated shop is refused" (KNOWN F-03).
+- Test: `tests/sql/shops.mjs` "F-03 / L3: ..." (3 normal checks now; they were KNOWN F-03 before the fix).
 
 ### F-04 (L5): a client_ref used by one function swallows a different call in another
 - Severity: NIT (only if the client reuses a ref across screens)

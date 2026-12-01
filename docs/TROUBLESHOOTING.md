@@ -4,6 +4,16 @@ Fixed bugs and their root causes, newest first. Each entry is added by `/fix-bug
 
 Entry format: **finding ID: title** · symptom · root cause · fix · files touched · test name.
 
+## F-03: transfers to a deactivated shop were accepted
+*Fixed on branch `fix/F-03-inactive-shop-transfer` (lead L3).*
+
+- **Symptom:** after a shop was deactivated, `create_movement('TRANSFER_OUT', <that shop>, ...)` saved the movement and took stock out. Only the UI hid deactivated shops, so a screen that was already open could still send to one.
+- **Root cause:** `create_movement` only checked that the shop exists and belongs to the user (`perform 1 from public.shops where id = ... and owner_id = ...`), never `shops.active`.
+- **Fix:** new migration `0003_transfer_out_active_shop.sql` replaces `create_movement` (body identical to 0001) and, for `TRANSFER_OUT` only, raises "This shop is deactivated. Reactivate it in Settings or pick another shop." (errcode 22023, so the app already shows it as is). `RECEIVE_BACK` from a deactivated shop stays allowed (open question for the owner, see the finding). Migration 0003 is applied by `scripts/test-sql.mjs` (twice) and `scripts/demo-server.mjs`.
+- **Files touched:** `supabase/migrations/0003_transfer_out_active_shop.sql` (new), `scripts/test-sql.mjs`, `scripts/demo-server.mjs`, `tests/sql/shops.mjs`, `README.md`, `docs/TESTING.md`, `docs/TEST-FINDINGS.md`, `docs/TROUBLESHOOTING.md`.
+- **Test:** `npm run test:sql`, `tests/sql/shops.mjs`: "F-03 / L3: transfer out to a deactivated shop is refused with a readable message", "...the refused transfer changed no stock and saved no movement", "...after the shop is reactivated, a transfer out to it works again". Before: `KNOWN F-03`, and as normal checks the first two FAIL (no error, stock 20 - 2 - 3 = 15). After: all pass.
+- **Live database:** run `0003_transfer_out_active_shop.sql` once in the Supabase SQL Editor (not done from here).
+
 ## F-01 + F-08 + F-10: a bad CSV row or database error showed raw Postgres text
 *Fixed on branch `fix/F-01-F-10-F-08-import-errors`. The finding IDs are the same bug seen from three layers (lead L1 / L6).*
 

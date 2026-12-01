@@ -1,5 +1,8 @@
 // import_items: atomic batch, overflow, blank prices, p_update_prices, raw error texts (lead L1).
-import { USER_A as A, ok, expectError, known, errorOf, as, one, mkItem, qtyOf, integrityClean, countRows } from './harness.mjs';
+import { USER_A as A, ok, expectError, known, isAppRefusal, errorOf, as, one, mkItem, qtyOf, integrityClean, countRows } from './harness.mjs';
+
+// Raw Postgres wording that must never reach the user (F-01 / L6).
+const RAW = /violates|check constraint|out of range|overflow|invalid input syntax|relation "|SQLSTATE|public\./i;
 
 const imp = (rows, existing = 'skip', updatePrices = false) =>
   one(A, `select public.import_items($1::jsonb, $2, $3) as r`, [JSON.stringify(rows), existing, updatePrices]).then((x) => x.r);
@@ -17,23 +20,38 @@ export async function run() {
     { code: 'IMP-BAD', color: 'red', cost_price: -1, selling_price: 8, qty: 1 },
   ];
   const e1 = await errorOf(() => imp(bad));
-  ok(e1 !== null && e1.includes('check constraint'), `R4: a negative price makes the DB refuse the batch -> "${e1}"`);
+  ok(e1 !== null && e1.includes('IMP-BAD - red') && e1.includes('negative') && !RAW.test(e1), `R4/F-01: a negative price refuses the batch with a readable message naming the item -> "${e1}"`);
   ok(await countRows('items') === items0 && await countRows('movements') === mov0 && await countRows('movement_lines') === lines0,
     'R4: the whole batch rolled back: no items, movements or lines were added');
   ok((await as(A, `select * from public.items where code like 'IMP-%'`)).length === 0, 'R4: the good rows before the bad one were not kept');
-  known('F-01', e1 !== null && !e1.includes('violates check constraint'),
-    'L1: import_items refuses a negative price with a readable message (actual: raw Postgres text, see above)');
 
   // Overflow quantity
   const e2 = await errorOf(() => imp([{ code: 'IMP-OVF', color: 'red', qty: 3000000000 }]));
-  ok(e2 !== null && e2.includes('out of range'), `L1: a 3-billion qty is refused by the DB -> "${e2}"`);
+  ok(e2 !== null && e2.includes('IMP-OVF - red') && e2.includes('too large') && !RAW.test(e2), `L1/F-01: a 3-billion qty is refused with a readable message naming the item -> "${e2}"`);
   ok((await as(A, `select * from public.items where code = 'IMP-OVF'`)).length === 0, 'L1: ...and nothing was created');
-  known('F-01', e2 !== null && !e2.includes('out of range for type integer'),
-    'L1: import_items refuses an overflow qty with a readable message (actual: raw Postgres text, see above)');
   const e2b = await errorOf(() => imp([{ code: 'IMP-DEC', color: 'red', qty: 1.5 }]));
-  ok(e2b !== null && e2b.includes('integer'), `current behaviour: a fractional qty (1.5) is refused with raw text -> "${e2b}"`);
+  ok(e2b !== null && e2b.includes('IMP-DEC - red') && e2b.includes('whole number') && !RAW.test(e2b), `F-01: a fractional qty (1.5) is refused with a readable message -> "${e2b}"`);
   const e2c = await errorOf(() => imp([{ code: 'IMP-HUGE', color: 'red', cost_price: 99999999999 }]));
-  ok(e2c !== null && e2c.includes('overflow'), `current behaviour: a price beyond numeric(12,2) is refused with raw text -> "${e2c}"`);
+  ok(e2c !== null && e2c.includes('IMP-HUGE - red') && e2c.includes('too large') && !RAW.test(e2c), `F-01: a cost price beyond numeric(12,2) is refused with a readable message -> "${e2c}"`);
+  const e2d = await errorOf(() => imp([{ code: 'IMP-HUGE', color: 'red', selling_price: 99999999999 }]));
+  ok(e2d !== null && e2d.includes('Selling price') && e2d.includes('too large') && !RAW.test(e2d), `F-01: a selling price beyond numeric(12,2) is refused with a readable message -> "${e2d}"`);
+  const e2e = await errorOf(() => imp([{ code: 'IMP-NEGS', color: 'red', selling_price: -0.5 }]));
+  ok(e2e !== null && e2e.includes('IMP-NEGS - red') && e2e.includes('Selling price') && e2e.includes('negative') && !RAW.test(e2e), `F-01: a negative selling price is refused with a readable message -> "${e2e}"`);
+  const e2f = await errorOf(() => imp([{ code: 'IMP-TXT', color: 'red', cost_price: 'abc' }]));
+  ok(e2f !== null && e2f.includes('IMP-TXT - red') && e2f.includes('must be a number') && !RAW.test(e2f), `F-01: a text price is refused with a readable message -> "${e2f}"`);
+  const e2g = await errorOf(() => imp([{ code: 'IMP-TXTQ', color: 'red', qty: 'many' }]));
+  ok(e2g !== null && e2g.includes('IMP-TXTQ - red') && e2g.includes('Quantity') && !RAW.test(e2g), `F-01: a text qty is refused with a readable message -> "${e2g}"`);
+  ok((await as(A, `select * from public.items where code in ('IMP-DEC','IMP-HUGE','IMP-NEGS','IMP-TXT','IMP-TXTQ')`)).length === 0, 'R4/F-01: none of the refused rows was saved');
+  const okOdd = await imp([{ code: 'IMP-WHOLE', color: 'red', qty: 5.0, cost_price: '2.50' }]);
+  ok(okOdd.created === 1 && (await one(A, `select qty_on_hand, cost_price from public.items where code = 'IMP-WHOLE'`)).qty_on_hand === 5, 'F-01: a whole qty written 5.0 and a price sent as the text "2.50" still import');
+  const okMaxPrice = await imp([{ code: 'IMP-MAXP', color: 'red', cost_price: 9999999999.99, selling_price: 9999999999.99 }]);
+  ok(okMaxPrice.created === 1, 'F-01: the largest price numeric(12,2) holds (9999999999.99) is accepted');
+
+  // F-12: movements.total_qty is an integer, so one batch whose quantities add up past 2147483647 fails. Each row is valid.
+  const e2h = await errorOf(() => imp([{ code: 'IMP-SUM1', color: 'red', qty: 2147483647 }, { code: 'IMP-SUM2', color: 'red', qty: 5 }]));
+  ok(e2h !== null, `F-12 current behaviour: a batch whose rows add up past 2147483647 pieces is refused -> "${e2h}"`);
+  ok((await as(A, `select * from public.items where code like 'IMP-SUM%'`)).length === 0, 'F-12: ...and the whole batch rolled back');
+  known('F-12', isAppRefusal(e2h) && !RAW.test(e2h), 'F-12: a batch whose rows add up past 2147483647 pieces is refused with a readable message (actual: raw "integer out of range")');
 
   // Stock total overflow when adding
   const near = await mkItem(A, 'IMP-NEAR', 'red', 2000000000);
@@ -57,7 +75,9 @@ export async function run() {
   const negq = await one(A, `select qty_on_hand from public.items where code = 'IMP-NEGQ'`);
   ok(negq.qty_on_hand === 0, 'a negative qty imports as 0 (no stock-out through import)');
   const e4 = await errorOf(() => imp([{ code: 'IMP-STR', color: 'red', cost_price: '', selling_price: '', qty: '' }]));
-  ok(e4 !== null && e4.includes('invalid input syntax'), `current behaviour: empty STRINGS (not null) for prices are refused with raw text -> "${e4}"`);
+  ok(e4 !== null && e4.includes('IMP-STR - red') && e4.includes('must be a number') && !RAW.test(e4), `F-01: empty STRINGS (not null) for prices are refused with a readable message -> "${e4}"`);
+  const e4b = await errorOf(() => imp([{ code: 'IMP-STRQ', color: 'red', qty: '' }]));
+  ok(e4b !== null && e4b.includes('IMP-STRQ - red') && e4b.includes('Quantity') && !RAW.test(e4b), `F-01: an empty STRING qty is refused with a readable message -> "${e4b}"`);
   const rnd = await imp([{ code: 'IMP-RND', color: 'red', cost_price: 10.005, selling_price: 0.125 }]);
   const rr = await one(A, `select cost_price, selling_price from public.items where code = 'IMP-RND'`);
   ok(rnd.created === 1 && rr.cost_price === '10.01' && rr.selling_price === '0.13', 'R12: prices are rounded to 2 decimals as numeric (10.005 -> 10.01, 0.125 -> 0.13)');

@@ -164,32 +164,46 @@ describe('prepareRows (row validation)', () => {
   });
 
   // L1, client side: the CSV screen must not send what the database cannot hold (quantity is a 32-bit integer,
-  // prices numeric(12,2)). Today it does, and the whole 500-row batch fails with raw Postgres text. F-08.
+  // prices numeric(12,2)). Such rows are listed under "Rows that will be skipped" with a reason. F-08.
   describe('L1: values the database cannot hold', () => {
-    const map = full({ code: 'c', color: 'k', qty: 'q', cost_price: 'cost' });
-    it('current behaviour: a quantity of 3000000000 is accepted as a valid row', () => {
-      const p = prepareRows([{ c: 'A', k: 'red', q: '3000000000' }], map, '');
-      expect(p.invalid).toEqual([]);
-      expect(p.rows[0].qty).toBe(3000000000);
-    });
-    it('current behaviour: merged quantities can add up past 2147483647 with no check', () => {
-      const p = prepareRows([{ c: 'A', k: 'red', q: '2000000000' }, { c: 'A', k: 'red', q: '2000000000' }], map, '');
-      expect(p.rows[0].qty).toBe(4000000000);
-    });
-    it.fails('L1 / F-08: a quantity above 2147483647 is listed as an invalid row', () => {
+    const map = full({ code: 'c', color: 'k', qty: 'q', cost_price: 'cost', selling_price: 'sell' });
+    it('L1 / F-08: a quantity above 2147483647 is listed as an invalid row, with a reason', () => {
       const p = prepareRows([{ c: 'A', k: 'red', q: '3000000000' }], map, '');
       expect(p.rows).toEqual([]);
       expect(p.invalid).toHaveLength(1);
+      expect(p.invalid[0].line).toBe(2);
+      expect(p.invalid[0].reason).toMatch(/quantity "3000000000" is too large/);
     });
-    it('current behaviour: a price of 99999999999 (more than numeric(12,2) holds) is accepted', () => {
-      const p = prepareRows([{ c: 'A', k: 'red', cost: '99999999999' }], map, '');
+    it('L1 / F-08: 2147483647 itself is still accepted', () => {
+      const p = prepareRows([{ c: 'A', k: 'red', q: '2147483647' }], map, '');
       expect(p.invalid).toEqual([]);
-      expect(p.rows[0].cost_price).toBe(99999999999);
+      expect(p.rows[0].qty).toBe(2147483647);
     });
-    it.fails('L1 / F-08: a price too large for numeric(12,2) is listed as an invalid row', () => {
-      const p = prepareRows([{ c: 'A', k: 'red', cost: '99999999999999' }], map, '');
-      expect(p.rows).toEqual([]);
+    it('L1 / F-08: merged quantities that add up past 2147483647 skip the row that would overflow', () => {
+      const p = prepareRows([{ c: 'A', k: 'red', q: '2000000000' }, { c: 'a', k: 'RED', q: '2000000000' }, { c: 'B', k: 'red', q: '1' }], map, '');
+      expect(p.rows.map((r) => [r.code, r.qty])).toEqual([['A', 2000000000], ['B', 1]]);
       expect(p.invalid).toHaveLength(1);
+      expect(p.invalid[0].line).toBe(3);
+      expect(p.invalid[0].reason).toMatch(/more than 2,147,483,647/);
+      expect(p.merged).toBe(0);
+    });
+    it('L1 / F-08: merged quantities that stay within the limit are still merged', () => {
+      const p = prepareRows([{ c: 'A', k: 'red', q: '1000000000' }, { c: 'A', k: 'red', q: '1147483647' }], map, '');
+      expect(p.invalid).toEqual([]);
+      expect(p.rows[0].qty).toBe(2147483647);
+      expect(p.merged).toBe(1);
+    });
+    it('L1 / F-08: a cost or selling price too large for numeric(12,2) is listed as an invalid row', () => {
+      const p = prepareRows([{ c: 'A', k: 'red', cost: '99999999999' }, { c: 'B', k: 'red', sell: '10000000000' }, { c: 'C', k: 'red', cost: '9999999999.995' }], map, '');
+      expect(p.rows).toEqual([]);
+      expect(p.invalid.map((i) => i.line)).toEqual([2, 3, 4]);
+      expect(p.invalid[0].reason).toMatch(/cost "99999999999" is too large/);
+      expect(p.invalid[1].reason).toMatch(/selling price "10000000000" is too large/);
+    });
+    it('L1 / F-08: the largest price numeric(12,2) holds is accepted', () => {
+      const p = prepareRows([{ c: 'A', k: 'red', cost: '9999999999.99', sell: '9999999999.99' }], map, '');
+      expect(p.invalid).toEqual([]);
+      expect(p.rows[0].cost_price).toBe(9999999999.99);
     });
   });
 });

@@ -1,6 +1,6 @@
-// Column guessing and row validation for the CSV import (moved out of CsvImport.tsx unchanged, so it can be unit-tested).
+// Column guessing and row validation for the CSV import (moved out of CsvImport.tsx so it can be unit-tested; F-08 added the limits the database can hold).
 import type { ImportRow } from './api';
-import { parseMoney, parseQty, round2 } from './format';
+import { MAX_PRICE, MAX_QTY, parseMoney, parseQty, round2 } from './format';
 
 export type FieldKey = 'code' | 'color' | 'description' | 'cost_price' | 'selling_price' | 'qty';
 
@@ -40,15 +40,22 @@ export function prepareRows(data: Record<string, string>[], map: Record<FieldKey
     if (!color) return invalid.push({ line, reason: 'no color' });
     const cost = get('cost_price') === '' ? 0 : parseMoney(get('cost_price'));
     const sell = get('selling_price') === '' ? 0 : parseMoney(get('selling_price'));
-    const qty = get('qty') === '' ? 0 : parseQty(get('qty'));
+    const qtyRaw = get('qty') === '' ? 0 : parseMoney(get('qty'));
+    const qty = parseQty(qtyRaw); // NaN when not a number or above MAX_QTY
     if (!(cost >= 0)) return invalid.push({ line, reason: `cost "${get('cost_price')}" is not a price` });
     if (!(sell >= 0)) return invalid.push({ line, reason: `selling price "${get('selling_price')}" is not a price` });
+    // What the database cannot hold is listed here with a reason instead of failing a whole batch (F-08).
+    if (round2(cost) > MAX_PRICE) return invalid.push({ line, reason: `cost "${get('cost_price')}" is too large (the most is 9,999,999,999.99)` });
+    if (round2(sell) > MAX_PRICE) return invalid.push({ line, reason: `selling price "${get('selling_price')}" is too large (the most is 9,999,999,999.99)` });
+    if (Math.trunc(qtyRaw) > MAX_QTY) return invalid.push({ line, reason: `quantity "${get('qty')}" is too large (the most is 2,147,483,647)` });
     if (Number.isNaN(qty)) return invalid.push({ line, reason: `quantity "${get('qty')}" is not a number` });
     const row: ImportRow = { code, color, description: get('description'), cost_price: round2(cost), selling_price: round2(sell), qty: Math.max(0, qty) };
     const key = `${code}\u0000${color}`.toLowerCase();
     const prev = out.get(key);
-    if (prev) { prev.qty += row.qty; merged++; }
-    else out.set(key, row);
+    if (prev) {
+      if (prev.qty + row.qty > MAX_QTY) return invalid.push({ line, reason: `adds up to more than 2,147,483,647 pieces with the earlier rows for ${code} - ${color}` });
+      prev.qty += row.qty; merged++;
+    } else out.set(key, row);
   });
   return { rows: [...out.values()], invalid, merged };
 }

@@ -17,11 +17,14 @@ await db.exec(`
   insert into auth.users values ('${USER_A}', 'a@example.com'), ('${USER_B}', 'b@example.com');
 `);
 
-await db.exec(readFileSync(new URL('../supabase/migrations/0001_init.sql', import.meta.url), 'utf8'));
-// Migration must be safe to run twice.
-await db.exec(readFileSync(new URL('../supabase/migrations/0001_init.sql', import.meta.url), 'utf8'));
+// Migrations in order; each must be safe to run twice.
+for (const file of ['0001_init.sql', '0002_import_validation.sql']) {
+  const sql = readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8');
+  await db.exec(sql);
+  await db.exec(sql);
+}
 await db.exec(`grant usage on schema extensions to authenticated;`);
-console.log('Migration ran twice without errors.');
+console.log('Migrations 0001 and 0002 ran twice without errors.');
 
 // --- Items and opening stock -------------------------------------------------
 console.log('\nItems');

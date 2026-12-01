@@ -78,39 +78,43 @@ describe('toAppError', () => {
   ])('signed out: %j', (err) => {
     expect(toAppError(err).message).toBe('You were signed out. Please sign in again.');
   });
-  it.fails('L6 / F-10: an error object without a message shows "Something went wrong."', () => {
+  it('L6 / F-10: an error object without a message shows "Something went wrong."', () => {
     expect(toAppError({ code: 'XX000' }).message).toBe('Something went wrong.');
-  });
-  it('current behaviour: an error object without a message shows "[object Object]"', () => {
-    expect(toAppError({ code: 'XX000' }).message).toBe('[object Object]');
+    expect(toAppError({}).message).toBe('Something went wrong.');
+    expect(toAppError(undefined).message).toBe('Something went wrong.');
+    expect(toAppError('boom').message).toBe('Something went wrong.');
   });
 
-  // L6: raw Postgres text reaching the user. The database raises these for table constraints and type errors, which
-  // toAppError does not map (it only passes P0001, 22023 and 23514 through, and shows any other message as is).
-  // Expected: a readable message. Known failing: F-10 (and F-01 for import_items).
-  const rawCases: [string, { code: string; message: string }][] = [
-    ['check violation 23514', { code: '23514', message: 'new row for relation "items" violates check constraint "items_cost_price_check"' }],
-    ['numeric out of range 22003 (integer)', { code: '22003', message: 'value "3000000000" is out of range for type integer' }],
-    ['numeric field overflow 22003', { code: '22003', message: 'numeric field overflow' }],
-    ['invalid text representation 22P02', { code: '22P02', message: 'invalid input syntax for type numeric: ""' }],
-    ['an unknown error', { code: 'XX000', message: 'internal error in relation "movement_lines"' }],
+  // L6: raw Postgres text must never reach the user. The database raises these for table constraints and type errors,
+  // which toAppError maps to readable sentences; unknown errors get the generic sentence.
+  const rawCases: [string, { code: string; message: string }, string][] = [
+    ['check violation 23514', { code: '23514', message: 'new row for relation "items" violates check constraint "items_cost_price_check"' },
+      'A value is not allowed (for example a negative price or quantity). Check the entry and try again.'],
+    ['numeric out of range 22003 (integer)', { code: '22003', message: 'value "3000000000" is out of range for type integer' },
+      'A number is too large. Check the quantities and prices and try again.'],
+    ['numeric field overflow 22003', { code: '22003', message: 'numeric field overflow' },
+      'A number is too large. Check the quantities and prices and try again.'],
+    ['invalid text representation 22P02', { code: '22P02', message: 'invalid input syntax for type numeric: ""' },
+      'A value is not in the right format. Check the numbers and try again.'],
+    ['an unknown error', { code: 'XX000', message: 'internal error in relation "movement_lines"' }, 'Something went wrong.'],
+    ['an error without a code', { code: '', message: 'duplicate key value violates something in public.items' }, 'Something went wrong.'],
   ];
-  for (const [name, err] of rawCases) {
-    it.fails(`L6 / F-10: no raw Postgres text for ${name}`, () => {
-      expect(toAppError(err).message).not.toMatch(RAW);
+  for (const [name, err, expected] of rawCases) {
+    it(`L6 / F-10: no raw Postgres text for ${name}`, () => {
+      const e = toAppError(err);
+      expect(e.message).not.toMatch(RAW);
+      expect(e.message).toBe(expected);
+      expect(e.network).toBe(false);
     });
   }
-
-  it('current behaviour: 23514 shows the raw constraint text', () => {
-    const msg = 'new row for relation "items" violates check constraint "items_cost_price_check"';
-    expect(toAppError({ code: '23514', message: msg }).message).toBe(msg);
+  it('L6 / F-10: an unknown error is reported as reachable (the database answered)', () => {
+    toAppError({ code: 'XX000', message: 'internal error' });
+    expect(events).toEqual([true]);
   });
-  it('current behaviour: 22003 shows the raw overflow text', () => {
-    const msg = 'value "3000000000" is out of range for type integer';
-    expect(toAppError({ code: '22003', message: msg }).message).toBe(msg);
-  });
-  it('current behaviour: an unknown error shows its message as is', () => {
-    expect(toAppError(new Error('boom')).message).toBe('boom');
+  it('sign-in errors from Supabase auth keep their own readable message', () => {
+    const e = new Error('Email not confirmed');
+    e.name = 'AuthApiError';
+    expect(toAppError(e).message).toBe('Email not confirmed');
   });
 });
 

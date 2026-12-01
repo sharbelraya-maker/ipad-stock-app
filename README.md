@@ -108,7 +108,8 @@ You'll create three free accounts. Your friend can create them with their email 
 1. Left menu → **SQL Editor** → **New query**.
 2. Open the file `supabase/migrations/0001_init.sql` from this project, copy **all** of it and paste it into the editor.
 3. Click **Run**. You should see "Success. No rows returned".
-4. Check: left menu → **Table Editor** shows `items`, `shops`, `movements`, `movement_lines` and `backup_log`, each with an "RLS enabled" mark.
+4. Do the same with the next numbered file, `supabase/migrations/0002_import_validation.sql` (new query, paste all of it, **Run**). It only replaces the CSV import function so it explains a bad row in plain words; it changes no table and no stock, and is safe to run again. If you set the database up before this file existed, run it once now.
+5. Check: left menu → **Table Editor** shows `items`, `shops`, `movements`, `movement_lines` and `backup_log`, each with an "RLS enabled" mark.
 
 ### Step 4 — Supabase: the login (one user only)
 
@@ -182,7 +183,7 @@ The login stays remembered. After an iPad reset, just sign in again: all data li
    - Check that each field points at the right column (the app guesses common names such as "Item Code", "Colour", "Qty", "Retail Price").
    - If the file has no color column, fill in **Color when empty** (e.g. "assorted").
    - **Items that already exist**: *Skip existing* (safe default) or *Add quantity*.
-   - Check the preview: the counts, and any rows that will be skipped and why. Then **Import**.
+   - Check the preview: the counts, and any rows that will be skipped and why (no code, no color, not a price or number, a quantity above 2,147,483,647, a price above 9,999,999,999.99, or a code and color repeated so often that the total passes the quantity limit). Then **Import**.
    - Quantities are booked as "Stock in" movements, so the history starts correctly.
 3. Run **Settings → Stock check**. It should say "All good".
 4. **Settings → Full backup** to keep a first copy.
@@ -250,7 +251,7 @@ Use a **test** Supabase project (free accounts can have two), or do this **befor
 ## 8. Updating the app later
 
 - **Code changes:** push to GitHub (`main` branch). Netlify rebuilds and deploys automatically in 1–2 minutes. On the iPad, close and reopen the app to get the new version.
-- **Database changes:** add a new numbered file in `supabase/migrations/` (e.g. `0002_….sql`) and run it once in the SQL Editor. Never edit or re-run old migrations on the live database without a backup.
+- **Database changes:** add a new numbered file in `supabase/migrations/` (the next one after `0002_import_validation.sql` is `0003_….sql`) and run it once in the SQL Editor. Never edit or re-run old migrations on the live database without a backup.
 
 ---
 

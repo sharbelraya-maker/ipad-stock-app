@@ -230,42 +230,76 @@ test.describe('Settings: CSV import', () => {
     expect(items.map((i) => [i.code, i.color, i.qty_on_hand])).toEqual([[`${tag}a`, 'assorted', 3], [`${tag}b`, 'assorted', 4]]);
   });
 
+  // F-08: what the database cannot hold is caught on the preview screen, so no batch fails because of it.
+  test('F-08: a quantity above 2147483647 and a price above 9999999999.99 are listed as skipped rows; the other rows import', async ({ page }) => {
+    const tag = uniq();
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((x) => `${tag}${x}`);
+    await openSettings(page);
+    await fileInput(page).setInputFiles(file(`limits-${tag}.csv`, csv([
+      `${a},black,,1,2,3000000000`, //          row 2: quantity too large
+      `${b},black,,99999999999,2,1`, //         row 3: cost too large
+      `${c},black,,1,2,2000000000`, //          row 4: a large quantity is fine
+      `${d},black,,1,2,5`, //                   row 5: fine
+      `${d},black,,1,2,2147483647`, //          row 6: would make the total of d more than the limit
+    ])));
+    const summary = page.getByText(/items ready/);
+    await expect(summary).toContainText('2 items ready');
+    await expect(summary).toContainText('3 rows will be skipped');
+    await page.getByText('Rows that will be skipped').click();
+    await expect(page.getByText('Row 2: quantity "3000000000" is too large (the most is 2,147,483,647)')).toBeVisible();
+    await expect(page.getByText('Row 3: cost "99999999999" is too large (the most is 9,999,999,999.99)')).toBeVisible();
+    await expect(page.getByText(`Row 6: adds up to more than 2,147,483,647 pieces with the earlier rows for ${d} - black`)).toBeVisible();
+    await page.getByRole('button', { name: 'Import 2 items' }).click();
+    await dialogButton(page, 'Import').click();
+    await expect(page.getByText('Imported: 2 new items, 0 existing updated, 0 skipped.')).toBeVisible();
+    const saved = await dbItemsWithCode(tag);
+    expect(saved.map((i) => [i.code, i.qty_on_hand])).toEqual([[c, 2000000000], [d, 5]]);
+    for (const i of saved) await expectConsistent(i.id);
+  });
+
   // L1 evidence: the import runs in batches of 500 rows, one database call per batch (all-or-nothing each).
-  // A bad row in batch 2 (qty above the 32-bit limit, which the client does not catch: F-08) must leave batch 1 saved.
-  test('L1: a bad row in batch 2 rolls back that batch only; the 500 rows of batch 1 stay saved and the toast says so', async ({ page }) => {
+  // The preview now catches every value the database cannot hold in a single row (F-08), so the way left to fail a batch
+  // is "Add quantity" onto an item whose stock plus the file's quantity passes 2147483647. That must leave batch 1 saved.
+  test('L1: a failing batch 2 rolls back that batch only; the 500 rows of batch 1 stay saved and the toast says so in plain words', async ({ page }) => {
     test.setTimeout(120_000);
     const tag = uniq();
     const code = (i: number) => `${tag}r${String(i).padStart(4, '0')}`;
     const batch1 = Array.from({ length: 500 }, (_, i) => code(i));
     const batch2 = [code(500), code(501), code(502)];
+    const nearLimit = await createItem({ code: batch2[1], color: 'black', qty: 2_000_000_000 });
     const rows = [
       ...batch1.map((c) => `${c},black,,1,2,1`),
-      `${batch2[0]},black,,1,2,1`, // valid, but in the same batch as the bad row
-      `${batch2[1]},black,,1,2,3000000000`, // passes the client check (F-08), refused by the database
+      `${batch2[0]},black,,1,2,1`, // valid, but in the same batch as the row that fails
+      `${batch2[1]},black,,1,2,2000000000`, // each row is fine on its own; added to the 2,000,000,000 on hand it passes the limit
       `${batch2[2]},black,,1,2,1`,
     ];
     await openSettings(page);
     await fileInput(page).setInputFiles(file(`big-${tag}.csv`, csv(rows)));
     await expect(page.getByText(/items ready/)).toContainText('503 items ready');
+    await page.getByRole('radio', { name: 'Add quantity' }).click();
     await page.getByRole('button', { name: 'Import 503 items' }).click();
     await dialogButton(page, 'Import').click();
 
-    // the error toast names the saved parts and tells the owner how to continue
+    // the error toast is plain words (F-10), names the saved parts and tells the owner how to continue
+    await expect(toast(page, /A number is too large/)).toBeVisible();
     await expect(toast(page, /Parts already imported are saved/)).toBeVisible();
     await expect(toast(page, /Skip existing/)).toBeVisible();
+    await expect(toast(page, /out of range|overflow|violates/i)).toHaveCount(0);
     // the screen reports what was saved before the failure
     await expect(page.getByText('Imported: 500 new items, 0 existing updated, 0 skipped.')).toBeVisible();
 
     // database: batch 1 is all there, none of batch 2 is (the whole second batch rolled back, including its valid rows)
     const saved = await dbItemsWithCode(tag);
-    expect(saved.map((i) => i.code)).toEqual(batch1);
-    expect(saved.every((i) => i.qty_on_hand === 1)).toBe(true);
-    for (const c of batch2) expect(await dbItemsWithCode(c), `${c} (batch 2) was not saved`).toHaveLength(0);
+    expect(saved.map((i) => i.code).filter((c) => batch1.includes(c))).toEqual(batch1);
+    expect(saved.filter((i) => batch1.includes(i.code)).every((i) => i.qty_on_hand === 1)).toBe(true);
+    for (const c of [batch2[0], batch2[2]]) expect(await dbItemsWithCode(c), `${c} (batch 2) was not saved`).toHaveLength(0);
+    expect((await dbItemById(nearLimit.id)).qty_on_hand, 'the existing item kept its stock').toBe(2_000_000_000);
     // stock of batch 1 is booked through its movement: spot-check the first and last item
     for (const c of [batch1[0], batch1[499]]) {
       const item = saved.find((i) => i.code === c)!;
       await expectConsistent(item.id);
     }
+    await expectConsistent(nearLimit.id);
   });
 
   test('an empty file is refused with a message', async ({ page }) => {

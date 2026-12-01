@@ -9,3 +9,6 @@ backups/
 next-env.d.ts
 .netlify/
 .DS_Store
+test-results/
+playwright-report/
+blob-report/

@@ -3,28 +3,12 @@
 import Papa from 'papaparse';
 import { useMemo, useRef, useState } from 'react';
 import { importItems, type ImportRow } from '@/lib/api';
-import { itemLabel, money, num, parseMoney, parseQty, round2, todayISO } from '@/lib/format';
+import { FIELDS, guessMapping, prepareRows, type FieldKey } from '@/lib/csv';
+import { itemLabel, money, num, todayISO } from '@/lib/format';
 import { Select } from './Select';
 import { Segmented, Toggle } from './Common';
 import { Icon } from './Icon';
 import { Spinner, useConfirm, useToast } from './Feedback';
-
-type FieldKey = 'code' | 'color' | 'description' | 'cost_price' | 'selling_price' | 'qty';
-
-const FIELDS: { key: FieldKey; label: string; required?: boolean; guess: RegExp }[] = [
-  { key: 'code', label: 'Code', required: true, guess: /^(code|item ?code|sku|style|article|art\.?|ref|reference|item ?no|item ?#|barcode|product ?code)$/i },
-  { key: 'color', label: 'Color', required: true, guess: /^(colou?r|colou?r ?name|shade)$/i },
-  { key: 'description', label: 'Description', guess: /^(desc|description|name|item ?name|product|product ?name|title)$/i },
-  { key: 'cost_price', label: 'Cost price', guess: /^(cost|cost ?price|unit ?cost|buy ?price|purchase ?price)$/i },
-  { key: 'selling_price', label: 'Selling price', guess: /^(price|sell|selling|selling ?price|retail|retail ?price|sale ?price|rrp)$/i },
-  { key: 'qty', label: 'Quantity', guess: /^(qty|quantity|stock|on ?hand|qty ?on ?hand|count|units|balance)$/i },
-];
-
-interface Prepared {
-  rows: ImportRow[];
-  invalid: { line: number; reason: string }[];
-  merged: number;
-}
 
 export function CsvImport() {
   const toast = useToast();
@@ -55,39 +39,13 @@ export function CsvImport() {
         setFileName(file.name);
         setHeaders(hs);
         setData(res.data);
-        const guess = {} as Record<FieldKey, string>;
-        for (const f of FIELDS) guess[f.key] = hs.find((h) => f.guess.test(h.trim())) ?? '';
-        setMap(guess);
+        setMap(guessMapping(hs));
       },
       error: (err) => toast.error(`Could not read the file: ${err.message}`),
     });
   }
 
-  const prepared: Prepared = useMemo(() => {
-    const out = new Map<string, ImportRow>();
-    const invalid: Prepared['invalid'] = [];
-    let merged = 0;
-    data.forEach((r, i) => {
-      const get = (k: FieldKey) => (map[k] ? String(r[map[k]] ?? '').trim() : '');
-      const line = i + 2; // +1 for header, +1 for 1-based
-      const code = get('code');
-      const color = get('color') || defaultColor.trim();
-      if (!code) return invalid.push({ line, reason: 'no code' });
-      if (!color) return invalid.push({ line, reason: 'no color' });
-      const cost = get('cost_price') === '' ? 0 : parseMoney(get('cost_price'));
-      const sell = get('selling_price') === '' ? 0 : parseMoney(get('selling_price'));
-      const qty = get('qty') === '' ? 0 : parseQty(get('qty'));
-      if (!(cost >= 0)) return invalid.push({ line, reason: `cost "${get('cost_price')}" is not a price` });
-      if (!(sell >= 0)) return invalid.push({ line, reason: `selling price "${get('selling_price')}" is not a price` });
-      if (Number.isNaN(qty)) return invalid.push({ line, reason: `quantity "${get('qty')}" is not a number` });
-      const row: ImportRow = { code, color, description: get('description'), cost_price: round2(cost), selling_price: round2(sell), qty: Math.max(0, qty) };
-      const key = `${code}\u0000${color}`.toLowerCase();
-      const prev = out.get(key);
-      if (prev) { prev.qty += row.qty; merged++; }
-      else out.set(key, row);
-    });
-    return { rows: [...out.values()], invalid, merged };
-  }, [data, map, defaultColor]);
+  const prepared = useMemo(() => prepareRows(data, map, defaultColor), [data, map, defaultColor]);
 
   const pieces = prepared.rows.reduce((s, r) => s + r.qty, 0);
   const ready = map.code && (map.color || defaultColor.trim()) && prepared.rows.length > 0;

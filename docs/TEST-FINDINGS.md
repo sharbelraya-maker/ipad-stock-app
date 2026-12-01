@@ -1,0 +1,149 @@
+# Test findings
+
+Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-03, F-08, F-10); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
+
+## Summary by severity
+
+| Severity | Findings |
+|----------|----------|
+| CRITICAL | none |
+| MAJOR | F-02 (L2): after a retry, Add item shows the new quantity while the database holds the first save |
+| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · F-06 `create_movement` accepts ITEM_EDIT · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · F-12 a movement over 2,147,483,647 pieces overflows `total_qty` · F-13 (candidate) `NaN` prices are stored |
+| NIT | F-04 (L5) `client_ref` reused across functions · F-07 `npm audit` high in dev-only `sharp` |
+
+## Leads
+
+| Lead | Status | Finding | Notes |
+|------|--------|---------|-------|
+| L1 CSV partial import / raw errors | confirmed (DB and client side), MINOR; raw text and client limits **fixed** (F-01, F-08), partial import by batch stays by design | F-01, F-08 | The RPC is atomic per call: one bad row rolls the whole batch back (asserted with counts). Batches 1..N-1 staying saved is confirmed by E2E (T4 fix round, see below) and the UI does tell the user: the error toast says "Parts already imported are saved" and how to resume, and the green "Imported: N new items" line shows what was saved. What was wrong: raw Postgres text reached the user (fixed, F-01 / F-10). E2E `tests/e2e/settings.spec.ts` "L1: a failing batch 2 rolls back that batch only; the 500 rows of batch 1 stay saved and the toast says so in plain words": 503-row CSV in "Add quantity" mode where batch 2 holds a row that pushes an existing item (2,000,000,000 on hand) past the integer limit (the original trigger, a 3000000000 quantity, is now caught by the preview, F-08) -> partial commit confirmed: all 500 batch-1 items exist with stock 1, none of the 3 batch-2 items exist (the valid rows of that batch rolled back with the bad one), the toast reads "A number is too large..." with no raw text. Severity stays MINOR: no wrong stock, the owner is told, and resuming with "Skip existing" is possible; but the file is half imported. Client side (T2): `parseQty` and the CSV row validation let a huge number through; fixed, see F-08 |
+| L2 Add item toast on retry | confirmed, MAJOR (silent wrong stock on screen) | F-02 | E2E (T4): after a save whose answer is lost, changing the qty 4 -> 9 and saving again shows "Added 9 pcs to X (now 9)" in the toast and "+9 · now 9" in Saved just now, while the database holds 4 (one movement, the item screen says 4). Rule 5 itself holds: nothing is saved twice |
+| L3 Deactivated shops | confirmed, MINOR, fixed | F-03 | TRANSFER_OUT refused (0003); RECEIVE_BACK still allowed |
+| L4 Dates | confirmed, MINOR (owner decision) | F-05 | |
+| L5 `client_ref` across functions | confirmed, NIT | F-04 | |
+| L6 Raw Postgres messages | confirmed, MINOR; **fixed** | F-01, F-10 | Was: `toAppError` passed 23514 through as raw text and showed any other unmapped error (22003 overflow, 22P02, unknown) as is. Now fixed: `tests/unit/errors.test.ts` "L6 / F-10: no raw Postgres text for ..." (6 cases) and the E2E toast check in the L1 test. Network, 23505 (items, shops), 23503 and sign-out were mapped properly before and still are |
+
+## Findings
+
+### F-01 (L1, L6): import_items returns raw Postgres errors
+- **Status: Fixed** on branch `fix/F-01-F-10-F-08-import-errors` (see `docs/TROUBLESHOOTING.md`). The text below is the original report (steps, expected, actual); the tests named under it are the current ones and now pass as normal tests.
+- Severity: MINOR
+- Steps: call `import_items` with a row whose `cost_price` or `selling_price` is negative, whose `qty` is 3000000000 or 1.5, whose price is 99999999999, or whose price/qty is an empty string `""` (not null).
+- Expected: a readable message for the user, like the other functions give ("Prices cannot be negative.", "Quantity for ... must be more than 0.").
+- Actual: `new row for relation "items" violates check constraint "items_cost_price_check"`, `value "3000000000" is out of range for type integer`, `invalid input syntax for type integer: "1.5"`, `numeric field overflow`, `invalid input syntax for type numeric: ""`. The whole batch is rolled back (good), but a user importing 1,200 rows sees the raw text and the earlier 500-row batches are already saved (the toast explains how to resume with "Skip existing").
+- Suggested fix: validate in `import_items` (negative price, qty limit, non-integers) and raise a message naming the row's code and colour, or return the bad rows instead of failing. Also map unknown PG errors in `toAppError`.
+- E2E evidence of the partial commit (L1): `tests/e2e/settings.spec.ts` "L1: a failing batch 2 rolls back that batch only; the 500 rows of batch 1 stay saved and the toast says so in plain words" (passes: batch 1 saved, batch 2 not, a plain-words toast and the result line tell the user).
+- Tests (now normal checks): `tests/sql/import.mjs` "R4/F-01: a negative price refuses the batch with a readable message naming the item", "L1/F-01: a 3-billion qty is refused with a readable message naming the item", and the checks for a fractional qty, too-large cost or selling price, negative selling price, text price or qty and empty strings. Atomicity: "R4: the whole batch rolled back" and "R4/F-01: none of the refused rows was saved".
+
+### F-02 (L2, DB side): the "repeated" reply of receive_from_supplier describes the retry, not the saved delivery
+- Severity: MAJOR (a wrong number reaches the user on screen; stock itself stays right)
+- Steps: `receive_from_supplier('X', 'red', ..., 4 pieces, ref)` saves 4 (qty_after 4). Send it again with the same ref and 9 pieces.
+- Expected: `repeated: true` with the saved result: `qty_after = 4`, `created = true` (the first call created the item).
+- Actual: `repeated: true` but `qty_after = qty_before + 9 = 9` and `created = false`. Stock on hand stays 4 (rule 5 holds).
+- E2E evidence (T4, L2 confirmed): the first Save is held so the server saves it (qty 4) and the browser gets no answer: red "Can't reach the database" toast, the entry stays. The owner changes the quantity to 9 and saves again with the same `clientRef`. The server returns `repeated: true` with `qty_after = 0 + 9`. The toast reads "Added 9 pcs to <code> - black (now 9)" and Saved just now shows "+9 · now 9". Database: qty_on_hand 4, one STOCK_IN line (4, before 0, after 4); the item screen shows On hand 4. So the owner is told 9 are in stock when 4 are.
+- Suggested fix (app and DB): on a repeat, return the saved line's quantity, qty_after and `created` from the first call; the screen should show those, or say "already saved: 4 pcs", instead of the form's quantity.
+- Test: `tests/sql/idempotency.mjs` "L2 (DB side): the "repeated" reply describes the saved delivery" (KNOWN F-02). E2E: `tests/e2e/resilience.spec.ts` "L2: after a retry the screen shows the stock that was really saved" (`test.fail`, F-02) and "L2 current behaviour: the retry shows the NEW quantity (9) ..." (passes, records the wrong text and the right database).
+
+### F-03 (L3): transfers to a deactivated shop are accepted
+- **Status: Fixed** on branch `fix/F-03-inactive-shop-transfer` (migration `0003_transfer_out_active_shop.sql`; see `docs/TROUBLESHOOTING.md`). TRANSFER_OUT to a deactivated shop is refused; RECEIVE_BACK stays allowed, owner to confirm. The text below is the original finding.
+- Severity: MINOR
+- Steps: deactivate a shop (`update shops set active = false`), then `create_movement('TRANSFER_OUT', shop, ...)` or `RECEIVE_BACK`.
+- Expected: new transfers to a deactivated shop are refused.
+- Actual: both are saved and stock changes. Only the UI hides deactivated shops, so a stale open screen can still send to one.
+- Suggested fix: in `create_movement`, require `shops.active` for TRANSFER_OUT (new migration `0002_*.sql`). Ask the owner whether RECEIVE_BACK from an inactive shop must stay allowed.
+- Test: `tests/sql/shops.mjs` "F-03 / L3: ..." (3 normal checks now; they were KNOWN F-03 before the fix).
+
+### F-04 (L5): a client_ref used by one function swallows a different call in another
+- Severity: NIT (only if the client reuses a ref across screens)
+- Steps: `create_movement(..., ref)`, then `receive_from_supplier(..., ref)` for a different item. Also `receive_from_supplier` then `create_movement`, and `edit_item` then `create_movement`, with the same ref.
+- Expected: the second call does not report success for something it didn't save.
+- Actual: the second call returns the first movement (`repeated: true`) and saves nothing; no error is shown.
+- Suggested fix: on a repeat, check that type and item match the request, otherwise raise an error. The client makes a fresh ref per form, so this is low risk today.
+- Test: `tests/sql/idempotency.mjs` "L5 current behaviour: ..." checks and three KNOWN F-04 checks: "L5: a ref used by another movement does not swallow a different delivery", "L5: a ref used by a supplier delivery does not swallow a RECEIVE_BACK (reverse direction)" and "L5: a ref used by edit_item does not swallow a STOCK_IN".
+
+### F-05 (L4): any movement date is accepted
+- Severity: MINOR (needs the owner's decision on the intended rule)
+- Steps: `create_movement(..., '2099-12-31', ...)` and `'1900-01-01'`; same through `receive_from_supplier` and `edit_item`.
+- Expected: unknown; README and CLAUDE.md state no date rule. A future or very old date is most likely a typo.
+- Actual: all accepted and stock applies. History sorts by that date, so a 2099 movement stays on top of History.
+- Suggested fix: decide the rule with the owner (for example not after today, not before 2000) and enforce it in the functions, or only warn in the UI.
+- Test: `tests/sql/dates.mjs` "L4 current behaviour: ..." (asserts today's behaviour) and "L4: a future or implausibly old movement date is refused" (KNOWN F-05; the expectation is a proposal).
+
+### F-06: create_movement accepts type ITEM_EDIT and moves stock
+- Severity: MINOR (not reachable from the UI; needs a signed-in user calling the API directly)
+- Steps: as a signed-in user, `select create_movement('ITEM_EDIT', null, null, 'x', '[{"item_id": "<id>", "quantity": 5}]')`.
+- Expected: refused. Rule 8: ITEM_EDIT never moves stock and can't be voided; only `edit_item` makes one.
+- Actual: saved as an ITEM_EDIT movement that adds 5 pieces (treated like a stock-in). `void_movement` refuses it, so that stock can only be corrected with another movement. `stock_integrity_issues()` stays clean because it counts the line.
+- Suggested fix: in `create_movement` allow only the four stock types, in a `0002_*.sql`.
+- Test: `tests/sql/rules.mjs` "R8: create_movement refuses type ITEM_EDIT" (KNOWN F-06).
+
+### F-07: `npm audit` reports 1 high in the `sharp` dev dependency
+- Severity: NIT
+- Steps: `npm audit` (sharp 0.34.5; libvips, libheif and librsvg advisories; the fix is sharp 0.35.6, a breaking change).
+- Check of the "dev only" claim: `sharp` is in `devDependencies` and is imported only by `scripts/make-icons.mjs` (`npm run icons`), which renders the app's own SVG to PNG icons. Nothing in `src/` imports it, it isn't in the static export, and no untrusted images go through it. No runtime exposure.
+- Expected: a clean audit. Actual: 1 high (pre-existing, recorded in T0).
+- Suggested fix: bump `sharp` when convenient and re-run `npm run icons`, or accept it. Not worth a dependency change during the test pass.
+- Test: out of test scope (tooling / `npm audit`).
+
+### F-08 (L1, client side): the CSV import sends quantities and prices the database cannot hold
+- **Status: Fixed** on branch `fix/F-01-F-10-F-08-import-errors` (see `docs/TROUBLESHOOTING.md`). The text below is the original report (steps, expected, actual); the tests named under it are the current ones and now pass as normal tests.
+- Severity: MINOR (same effect as F-01; the owner sees raw text and earlier 500-row batches stay saved)
+- Steps: import a CSV with a quantity of 3000000000 (or two rows of 2000000000 for the same code + colour, which are merged to 4000000000), or a price of 99999999999.
+- Expected: the row is listed under "Rows that will be skipped" with a reason, like a negative price is.
+- Actual: `parseQty("3000000000")` returns 3000000000 and `prepareRows` accepts it as a valid row; merging adds quantities with no limit; prices are not range-checked. `import_items` then fails with a raw out-of-range message (F-01) and rolls back that batch.
+- Suggested fix: in `src/lib/csv.ts` mark a row invalid when qty (also after merging) is above 2147483647 or a price is above 9999999999.99. Optionally also cap in `parseQty`.
+- Tests (now normal): `tests/unit/format.test.ts` "L1 / F-08: a quantity above the 32-bit integer limit is refused ..." and the six `tests/unit/csv.test.ts` "L1 / F-08: ..." tests. End to end: `tests/e2e/settings.spec.ts` "F-08: a quantity above 2147483647 and a price above 9999999999.99 are listed as skipped rows; the other rows import".
+
+### F-09: round2 rounds 1.005 to 1.00, the database to 1.01
+- Severity: MINOR (one cent on a CSV price typed with 3 decimals)
+- Steps: `round2(1.005)`. The CSV import rounds prices with it before sending them.
+- Expected: 1.01, as the database rounds (rule 12; the SQL checks assert prices are rounded as decimals).
+- Actual: 1 (the float 1.005 is 1.00499999...). 2.675 happens to give 2.68, so only some half cases are off.
+- Suggested fix: round on the decimal string, or send the raw value and let `numeric(12,2)` round it.
+- Test: `tests/unit/format.test.ts` "R12 / F-09: round2(1.005) = 1.01 like the database" (it.fails).
+
+### F-10 (L6): toAppError shows raw Postgres text for unmapped errors
+- **Status: Fixed** on branch `fix/F-01-F-10-F-08-import-errors` (see `docs/TROUBLESHOOTING.md`). The text below is the original report (steps, expected, actual); the tests named under it are the current ones and now pass as normal tests.
+- Severity: MINOR
+- Steps: pass `toAppError` an error with code 23514 (`new row for relation "items" violates check constraint...`), 22003 (`value "3000000000" is out of range for type integer`, `numeric field overflow`), 22P02 (`invalid input syntax for type numeric: ""`) or an unknown code. Also an error object with no `message`.
+- Expected: a readable sentence, never table, constraint or type names.
+- Actual: the message is shown as is (23514 is passed through on purpose, for messages the app raises itself, but the same code is used by table check constraints). An object without a message shows "[object Object]" instead of "Something went wrong.".
+- Suggested fix: map 23514, 22003 and 22P02 to readable text; show the original message only for the app's own codes (P0001, 22023, 42501, 23505 "already exists"); fall back to "Something went wrong." when there is no string message.
+- Tests (now normal): `tests/unit/errors.test.ts` "L6 / F-10: an error object without a message shows "Something went wrong."" and "L6 / F-10: no raw Postgres text for ..." (6 cases), plus a check that Supabase auth errors keep their message.
+
+### F-11: some tap targets are smaller than 48 px
+- Severity: MINOR (all are reachable and usable; they are just small for a finger on an iPad)
+- Steps: open each screen below in iPad portrait or landscape and measure the control (the T5 check uses 48 px, with 0.5 px tolerance).
+- Expected: every interactive element is at least 48 x 48 CSS px.
+- Actual (same in both orientations):
+  - Stock list (/) and the item sheet after typing a search: `button.absolute.right-2` "Clear search" is 42.5 x 42.5.
+  - Transfer out, with the shop list open: the dropdown's search box `input.field.!min-h-[44px]` "Filter options" is 44 high.
+  - Adjust (empty and with a line): the two toggle buttons `button.min-h-[44px].rounded-lg` "Count (quantity)" (154.6 x 44) and "Item details" (119.8 x 44).
+  - Settings: every shop's `button.btn.btn-ghost` "Rename" is 107.8 x 40 (one per shop).
+- Suggested fix: raise these to `min-h-[48px]` (and the Clear search button to 48 x 48, adding padding around the icon); `.btn` elsewhere already meets 48.
+- Test: `tests/e2e/ux.spec.ts` "UX: interactive elements are at least 48x48 px" for those 6 screens (test.fail, F-11); fixing the app turns each into an unexpected pass. Because `test.fail` would also hide a NEW undersized control on those screens, each of them also has a passing "UX: current behaviour (F-11): the undersized controls are exactly the known ones" test that compares the offenders (element + name + height, repeat count and width ignored) with the list above.
+
+### F-12: a movement whose lines add up past 2,147,483,647 pieces fails with `integer out of range`
+- Severity: MINOR (needs more than two billion pieces in one movement or one 500-row CSV batch; found while testing the F-08 fix)
+- Steps: `import_items` with two valid rows, quantity 2147483647 and quantity 5 (also reachable with `create_movement`).
+- Expected: refused with a readable message, or saved.
+- Actual: `integer out of range`, caused by `movements.total_qty integer` (and `v_total_qty integer` in `create_movement`). Each line is valid and every single item is within its limit, so the CSV preview cannot flag it. Since F-10 the owner sees "A number is too large. Check the quantities and prices and try again." instead of raw text; the whole batch rolls back (all-or-nothing holds).
+- Suggested fix: make `total_qty` and the running total `bigint` in a `0003_*.sql`, or refuse such a movement with a readable message. Ask the owner whether this can ever happen in practice.
+- Test: `tests/sql/import.mjs` "F-12: a batch whose rows add up past 2147483647 pieces is refused with a readable message" (KNOWN F-12).
+
+### F-13 (candidate, found by the reviewer of the F-01/F-08/F-10 fix): a price of `NaN` is stored
+- Severity: MINOR (needs a signed-in user calling the API directly; not reachable from the UI)
+- Steps: `select public.create_item('NAN1', 'red', '', 'NaN', 'NaN', 1, null)` (also `receive_from_supplier`, `edit_item`).
+- Expected: refused, like a negative price (rule 12: money is exact decimals).
+- Actual: Postgres accepts `'NaN'::numeric` and the `price >= 0` check lets it through, so NaN prices are stored. `import_items` now refuses it (0002 only accepts digits), the other functions do not.
+- Suggested fix: refuse `NaN` in each write function (or add `check (cost_price = cost_price)` style constraints) in a `0003_*.sql`.
+- Test: none yet; needs a KNOWN F-13 check in `tests/sql/rules.mjs` once the owner approves the finding.
+
+## Checked and fine (no finding)
+- UX (T5), no finding on any of the 15 screen states (every route plus the item sheet, the open shop and Type lists, the item picker results and screens with lines): qty and price inputs have inputmode numeric or decimal; no horizontal scroll in portrait; no native `<select>`; every button, link and input has an accessible name; dark mode loads with no console errors and a darker background than light mode. The checks are proven by a self-test that injects a bad element for each check.
+- Voids of STOCK_IN, RECEIVE_BACK, TRANSFER_OUT and ADJUSTMENT (both directions) restore stock and leave integrity clean; a void after a price change keeps the snapshot prices.
+- `import_items`: blank or null prices import as 0.00; a negative qty becomes 0; `skip` with `p_update_prices` updates prices and not stock; duplicates in one batch merge.
+- `edit_item` repeated with the same ref logs once. Backup log rules, RLS, column grants (`shops.owner_id`) and `restore_finish` (service role only) hold.
+- `_`, `%`, `\` and quotes in search text are literal; limits and offsets are clamped (search 1..500, history 1..200, offset at least 0).
+
+- Unit (T2): `parseMoney` ("1,234.50", "$12", decimal comma, "-1" kept negative, "1e3" refused), `todayISO`/`daysSince`/`formatDate`, `describeChanges`/`changesSummary`, `toCSV`, `newId`, local-storage helpers; `toAppError` maps network, 23505 (items, shops), 23503, sign-out, P0001 and 22023 correctly; CSV column guessing, validation reasons and line numbers, "Color when empty", merging, BOM, ";" and CRLF files, Arabic and accented text.
+- E2E (T3), no finding: login (good and bad password), stock list (search by code, "code - colour" and description; colour filter; every sort; infinite scroll past 60; totals follow the filter), Add item (new, existing with "In stock now X → after saving Y" and prefilled prices, prices replaced, "Save & add another"), Transfer out and Receive back (shop required, over-stock blocked on Review, also when stock drops while the list is open), Adjust (count difference, reason required, item edit logged old → new with stock unchanged), History (filters, void restores stock, double void refused, void into negative refused), Item screen, Settings (shops, CSV import counts, Stock check, three exports). All pass in portrait and landscape; each stock change is checked on screen and in the database.

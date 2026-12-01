@@ -1,0 +1,38 @@
+# Troubleshooting
+
+Fixed bugs and their root causes, newest first. Each entry is added by `/fix-bug` for a finding the owner approved in `docs/TEST-FINDINGS.md`.
+
+Entry format: **finding ID: title** · symptom · root cause · fix · files touched · test name.
+
+## F-03: transfers to a deactivated shop were accepted
+*Fixed on branch `fix/F-03-inactive-shop-transfer` (lead L3).*
+
+- **Symptom:** after a shop was deactivated, `create_movement('TRANSFER_OUT', <that shop>, ...)` saved the movement and took stock out. Only the UI hid deactivated shops, so a screen that was already open could still send to one.
+- **Root cause:** `create_movement` only checked that the shop exists and belongs to the user (`perform 1 from public.shops where id = ... and owner_id = ...`), never `shops.active`.
+- **Fix:** new migration `0003_transfer_out_active_shop.sql` replaces `create_movement` (body identical to 0001) and, for `TRANSFER_OUT` only, raises "This shop is deactivated. Reactivate it in Settings or pick another shop." (errcode 22023, so the app already shows it as is). `RECEIVE_BACK` from a deactivated shop stays allowed (open question for the owner, see the finding). Migration 0003 is applied by `scripts/test-sql.mjs` (twice) and `scripts/demo-server.mjs`.
+- **Files touched:** `supabase/migrations/0003_transfer_out_active_shop.sql` (new), `scripts/test-sql.mjs`, `scripts/demo-server.mjs`, `tests/sql/shops.mjs`, `README.md`, `docs/TESTING.md`, `docs/TEST-FINDINGS.md`, `docs/TROUBLESHOOTING.md`.
+- **Test:** `npm run test:sql`, `tests/sql/shops.mjs`: "F-03 / L3: transfer out to a deactivated shop is refused with a readable message", "...the refused transfer changed no stock and saved no movement", "...after the shop is reactivated, a transfer out to it works again". Before: `KNOWN F-03`, and as normal checks the first two FAIL (no error, stock 20 - 2 - 3 = 15). After: all pass.
+- **Live database:** run `0003_transfer_out_active_shop.sql` once in the Supabase SQL Editor (not done from here).
+
+## F-01 + F-08 + F-10: a bad CSV row or database error showed raw Postgres text
+*Fixed on branch `fix/F-01-F-10-F-08-import-errors`. The finding IDs are the same bug seen from three layers (lead L1 / L6).*
+
+- **Symptom:** importing a CSV with a negative or huge price, or a quantity like 3000000000, failed a whole 500-row batch with text such as `value "3000000000" is out of range for type integer` or `numeric field overflow`. Earlier batches stayed saved. Other unmapped errors showed the same way on any screen, and an error object with no message showed `[object Object]`.
+- **Root cause (three places):**
+  1. F-08, `src/lib/csv.ts` / `src/lib/format.ts`: the CSV check and `parseQty` had no upper limit, and merged duplicate rows added up without one, so rows the database cannot hold looked valid in the preview.
+  2. F-01, `import_items` in `0001_init.sql`: it read the numbers straight into typed columns (`integer`, `numeric`), so Postgres rejected bad values with its own wording before any app check ran, and the table check constraints did the rest.
+  3. F-10, `src/lib/errors.ts` `toAppError`: it passed `23514` through (no app code raises it, only table constraints do) and showed the message of every unmapped error as is.
+- **Fix:**
+  1. `parseQty` returns NaN above 2,147,483,647 (`MAX_QTY`); `prepareRows` lists a row with a price above 9,999,999,999.99 (`MAX_PRICE`) or a quantity above the limit under "Rows that will be skipped" with a reason, and skips a duplicate row whose merged total would pass the limit.
+  2. New migration `supabase/migrations/0002_import_validation.sql` replaces `import_items`: it reads the numbers as text, checks each row and raises a plain `22023` message naming the item ("Quantity for 123 - black is too large (the most is 2,147,483,647)."). Blank prices and quantity still import as 0, a negative quantity still becomes 0, the batch is still all-or-nothing, and nothing else in the function changed.
+  3. `toAppError` maps `23514`, `22003` and `22P02` to readable sentences, shows an app message only for its own codes (`P0001`, `22023`, plus the existing `23505` "already exists" and sign-in cases) and Supabase auth errors, and otherwise says "Something went wrong." (the original is logged with `console.warn`).
+- **Files touched:** `supabase/migrations/0002_import_validation.sql` (new), `src/lib/errors.ts`, `src/lib/format.ts`, `src/lib/csv.ts`, `scripts/test-sql.mjs` and `scripts/demo-server.mjs` (load `0002` after `0001`), `README.md`, tests below.
+- **Tests (before -> after):**
+  - SQL `tests/sql/import.mjs`: "R4/F-01: a negative price refuses the batch with a readable message naming the item", "L1/F-01: a 3-billion qty is refused ...", plus fractional, text, empty-string, too-large cost and selling price, negative selling price (FAIL: raw Postgres text -> ok). Valid edge cases added: qty written `5.0`, price as text `"2.50"`, the largest price 9999999999.99.
+  - Vitest `tests/unit/errors.test.ts` "L6 / F-10: ..." (6 `it.fails` -> 9 passing; the "current behaviour" tests that asserted raw text were removed), `tests/unit/csv.test.ts` "L1 / F-08: ..." (2 `it.fails` -> 6 passing), `tests/unit/format.test.ts` "L1 / F-08: a quantity above the 32-bit integer limit is refused ..." (`it.fails` -> passing).
+  - Playwright `tests/e2e/settings.spec.ts`: new "F-08: a quantity above 2147483647 and a price above 9999999999.99 are listed as skipped rows; the other rows import"; the L1 batch-rollback test now fails batch 2 with "Add quantity" onto an item near the limit (the 3000000000 row it used before is now caught by the preview) and checks the toast says "A number is too large" with no raw text.
+- **Side effect to know:** `parseQty` is also used by Add item, so a quantity above 2,147,483,647 there now fails the form check ("Enter how many arrived (1 or more)") instead of reaching the database. The text is not exact for that case; a clearer message is a small follow-up if you want it.
+- **Left as is (0002):** only direct API calls can see these differences from `0001` — a number with a tab/newline around it, an exponent like `1e-50` and `5.` are not read the same as before. The app sends none of them.
+- **Live database:** run `0002_import_validation.sql` once in the Supabase SQL Editor (safe to run again, changes no table or stock). Until then the app still works but a bad CSV row shows the generic "A value is not allowed..." / "A number is too large..." sentence instead of naming the row.
+- **Not fixed, found on the way:** F-12 (a movement whose lines add up past 2,147,483,647 pieces overflows `movements.total_qty`), logged in `docs/TEST-FINDINGS.md`.
+

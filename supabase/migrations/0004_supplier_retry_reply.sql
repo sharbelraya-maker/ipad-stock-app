@@ -1,4 +1,4 @@
--- 0002: F-02. receive_from_supplier answers a resend with what was SAVED.
+-- 0004: F-02. receive_from_supplier answers a resend with what was SAVED.
 --
 -- Before: a resend with the same client_ref saved nothing (rule 5 held) but the reply said
 -- qty_after = qty_before + the NEW quantity and created = false, so a retry after a lost

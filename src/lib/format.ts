@@ -44,9 +44,14 @@ export function parseMoney(v: unknown): number {
   return /^-?\d*\.?\d+$/.test(s) ? Number(s) : NaN;
 }
 
+/** The largest quantity the database holds (a 32-bit integer) and the largest price (numeric(12,2)). */
+export const MAX_QTY = 2147483647;
+export const MAX_PRICE = 9999999999.99;
+
+/** Whole pieces; NaN when it isn't a number or is more than the database can hold (MAX_QTY). */
 export function parseQty(v: unknown): number {
   const n = parseMoney(v);
-  return Number.isFinite(n) ? Math.trunc(n) : NaN;
+  return Number.isFinite(n) && Math.trunc(n) <= MAX_QTY ? Math.trunc(n) : NaN;
 }
 
 export function round2(n: number): number {

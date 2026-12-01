@@ -10,7 +10,7 @@
 //
 // Options: --empty (no fake items), --port 8787
 import { createServer } from 'node:http';
-import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, statSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PGlite } from '@electric-sql/pglite';
@@ -47,9 +47,7 @@ await db.exec(`
   grant execute on function auth.uid() to anon, authenticated, service_role;
   insert into auth.users values ('${DEMO_USER.id}', '${DEMO_USER.email}');
 `);
-for (const f of readdirSync(new URL('supabase/migrations/', ROOT)).filter((n) => n.endsWith('.sql')).sort()) {
-  await db.exec(readFileSync(new URL(`supabase/migrations/${f}`, ROOT), 'utf8'));
-}
+for (const file of ['0001_init.sql', '0002_import_validation.sql', '0003_transfer_out_active_shop.sql', '0004_supplier_retry_reply.sql']) await db.exec(readFileSync(new URL(`supabase/migrations/${file}`, ROOT), 'utf8'));
 await db.exec(`grant usage on schema extensions to authenticated, service_role;
   grant all on all tables in schema public to service_role;
   grant all on all sequences in schema public to service_role;

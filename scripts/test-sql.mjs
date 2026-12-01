@@ -1,7 +1,7 @@
 // Runs the migration on an in-memory Postgres (PGlite) with a tiny stand-in for
 // Supabase's auth schema, then checks the stock logic and the security rules.
 // Usage: npm run test:sql
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { db, USER_A, USER_B, ok, expectError, as, one, counts } from '../tests/sql/harness.mjs';
 
 // --- Supabase stand-in ------------------------------------------------------
@@ -17,14 +17,14 @@ await db.exec(`
   insert into auth.users values ('${USER_A}', 'a@example.com'), ('${USER_B}', 'b@example.com');
 `);
 
-// Every migration, in file order (0001_init.sql, then 0002_*.sql ...).
-const migrationsDir = new URL('../supabase/migrations/', import.meta.url);
-const migrations = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
-for (const f of migrations) await db.exec(readFileSync(new URL(f, migrationsDir), 'utf8'));
-// Migrations must be safe to run twice.
-for (const f of migrations) await db.exec(readFileSync(new URL(f, migrationsDir), 'utf8'));
+// Migrations in order; each must be safe to run twice.
+for (const file of ['0001_init.sql', '0002_import_validation.sql', '0003_transfer_out_active_shop.sql', '0004_supplier_retry_reply.sql']) {
+  const sql = readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8');
+  await db.exec(sql);
+  await db.exec(sql);
+}
 await db.exec(`grant usage on schema extensions to authenticated;`);
-console.log('Migration ran twice without errors.');
+console.log('Migrations 0001, 0002, 0003 and 0004 ran twice without errors.');
 
 // --- Items and opening stock -------------------------------------------------
 console.log('\nItems');

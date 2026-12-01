@@ -46,14 +46,12 @@ describe('parseQty', () => {
     expect(parseQty(input)).toBe(expected);
   });
 
-  it('current behaviour: 3000000000 is returned as is (no upper limit)', () => {
-    expect(parseQty('3000000000')).toBe(3000000000);
-  });
-
   // L1 (client side): the DB column is a 32-bit integer; 3,000,000,000 overflows it and import_items answers with raw
   // Postgres text. The client should refuse a quantity the database cannot hold. F-08.
-  it.fails('L1 / F-08: a quantity above the 32-bit integer limit is refused (NaN) before it reaches import_items', () => {
+  it('L1 / F-08: a quantity above the 32-bit integer limit is refused (NaN) before it reaches the database', () => {
     expect(parseQty('3000000000')).toBeNaN();
+    expect(parseQty('2147483648')).toBeNaN();
+    expect(parseQty('2147483647')).toBe(2147483647);
   });
 });
 

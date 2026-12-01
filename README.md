@@ -109,7 +109,7 @@ You'll create three free accounts. Your friend can create them with their email 
 2. Open the file `supabase/migrations/0001_init.sql` from this project, copy **all** of it and paste it into the editor.
 3. Click **Run**. You should see "Success. No rows returned".
 4. Do the same with the next numbered file, `supabase/migrations/0002_import_validation.sql` (new query, paste all of it, **Run**). It only replaces the CSV import function so it explains a bad row in plain words; it changes no table and no stock, and is safe to run again. If you set the database up before this file existed, run it once now.
-5. Then `supabase/migrations/0003_transfer_out_active_shop.sql` the same way. It makes the database refuse a transfer out to a deactivated shop. Run the files in number order; running one twice is harmless, but if you ever run 0001 again, run 0003 again after it (0001 puts back the old transfer check).
+5. Then `supabase/migrations/0003_transfer_out_active_shop.sql` the same way. It makes the database refuse a transfer out to a deactivated shop. Run the files in number order; running one twice is harmless, but if you ever run 0001 again, run every later file again after it, in order (0001 puts back the old import, transfer and supplier-delivery functions).
 6. Then `supabase/migrations/0004_supplier_retry_reply.sql` the same way. It makes Add item, after a lost answer and a resend, report the delivery that was really saved instead of the resent quantity. It changes no table and no stock, and is safe to run twice. In general, run every later numbered file in that folder in order; an already running project only needs the files it has not run yet.
 7. Check: left menu → **Table Editor** shows `items`, `shops`, `movements`, `movement_lines` and `backup_log`, each with an "RLS enabled" mark.
 
@@ -253,7 +253,7 @@ Use a **test** Supabase project (free accounts can have two), or do this **befor
 ## 8. Updating the app later
 
 - **Code changes:** push to GitHub (`main` branch). Netlify rebuilds and deploys automatically in 1–2 minutes. On the iPad, close and reopen the app to get the new version.
-- **Database changes:** add a new numbered file in `supabase/migrations/` (the next one after `0002_import_validation.sql` is `0003_….sql`) and run it once in the SQL Editor. Never edit or re-run old migrations on the live database without a backup.
+- **Database changes:** add a new numbered file in `supabase/migrations/` (use the next free number; after `0004_supplier_retry_reply.sql` that is `0005_….sql`) and run it once in the SQL Editor. Never edit or re-run old migrations on the live database without a backup.
 
 ---
 

@@ -1,6 +1,6 @@
 # Test findings
 
-Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-03, F-08, F-10); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
+Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-08, F-10); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
 
 ## Summary by severity
 

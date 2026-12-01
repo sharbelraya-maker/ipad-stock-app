@@ -108,6 +108,7 @@ You'll create three free accounts. Your friend can create them with their email 
 1. Left menu → **SQL Editor** → **New query**.
 2. Open the file `supabase/migrations/0001_init.sql` from this project, copy **all** of it and paste it into the editor.
 3. Click **Run**. You should see "Success. No rows returned".
+   Then do the same, in order, for every later file in that folder (`0002_supplier_retry_reply.sql`, ...): **New query**, paste, **Run**. They are safe to run twice. An already running project only needs the files it has not run yet.
 4. Check: left menu → **Table Editor** shows `items`, `shops`, `movements`, `movement_lines` and `backup_log`, each with an "RLS enabled" mark.
 
 ### Step 4 — Supabase: the login (one user only)

@@ -61,7 +61,20 @@ export async function run() {
   const again = (await one(A, `select public.receive_from_supplier('IDEM-SUP', 'red', '', 1, 2, 9, null, null, $1) as r`, [ref6])).r;
   const supItem = await one(A, `select qty_on_hand from public.items where code = 'IDEM-SUP'`);
   ok(first.qty_after === 4 && again.repeated === true && supItem.qty_on_hand === 4, 'R5: a supplier delivery resent with a different qty saves once (4 pieces on hand, not 13)');
-  known('F-02', again.qty_after === 4 && again.created === true,
+  ok(again.qty_after === 4 && again.created === true,
     `L2 (DB side): the "repeated" reply describes the saved delivery (qty_after 4, created true); actual qty_after=${again.qty_after}, created=${again.created}`);
+  ok(again.quantity === 4 && again.qty_before === 0 && again.item_code === 'IDEM-SUP' && again.item_color === 'red',
+    `F-02: the repeated reply carries the saved line (quantity 4, qty_before 0, item IDEM-SUP red); actual ${JSON.stringify(again)}`);
+  // a resend for an item that already existed: created must be false, numbers from the saved line (10 -> 13, not +9)
+  await mkItem(A, 'IDEM-EX', 'blue', 10, 5, 12);
+  const ref7 = 'cccccccc-0000-0000-0000-000000000007';
+  const exFirst = (await one(A, `select public.receive_from_supplier('IDEM-EX', 'blue', '', 5, 12, 3, null, null, $1) as r`, [ref7])).r;
+  const exAgain = (await one(A, `select public.receive_from_supplier('IDEM-EX', 'blue', '', 5, 12, 9, null, null, $1) as r`, [ref7])).r;
+  ok(exFirst.created === false && exAgain.repeated === true && exAgain.created === false && exAgain.quantity === 3 && exAgain.qty_before === 10 && exAgain.qty_after === 13,
+    `F-02: resend for an existing item says created false, quantity 3, 10 -> 13; actual ${JSON.stringify(exAgain)}`);
+  // the resend carries a corrected code: the reply still names the item that was really saved
+  const exFixed = (await one(A, `select public.receive_from_supplier('IDEM-EX-TYPO', 'blue', '', 5, 12, 3, null, null, $1) as r`, [ref7])).r;
+  ok(exFixed.repeated === true && exFixed.item_code === 'IDEM-EX' && exFixed.item_color === 'blue' && await one(A, `select 1 as x from public.items where code = 'IDEM-EX-TYPO'`) === undefined,
+    `F-02: resend with a changed code names the saved item (IDEM-EX) and creates no new item; actual ${JSON.stringify(exFixed)}`);
   ok(await integrityClean(A) && await integrityClean(B), 'R2: integrity clean after all the idempotency checks');
 }

@@ -139,7 +139,7 @@ export async function receiveFromSupplier(d: SupplierDelivery) {
       p_date: d.date,
       p_client_ref: d.clientRef,
     }),
-  )) as { item_id: string; movement_id: string; created: boolean; qty_before: number; qty_after: number; repeated: boolean };
+  )) as { item_id: string; movement_id: string; created: boolean; quantity: number; qty_before: number; qty_after: number; repeated: boolean; item_code?: string; item_color?: string };
 }
 
 export interface ItemEdit {

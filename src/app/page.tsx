@@ -156,7 +156,7 @@ export default function StockPage() {
           <Icon name="search" size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
           <input
             type="search"
-            className="field no-native-clear !pl-12 !pr-12"
+            className="field no-native-clear !pl-12 !pr-14"
             placeholder="Search code, color, description"
             aria-label="Search stock"
             value={searchText}
@@ -169,7 +169,7 @@ export default function StockPage() {
           />
           {searchText && (
             <button
-              className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-muted"
+              className="absolute right-1 top-1/2 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-lg text-muted"
               onClick={() => setSearchText('')}
               aria-label="Clear search"
             >

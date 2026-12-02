@@ -1,6 +1,6 @@
 # Test findings
 
-Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-04, F-06, F-07, F-08, F-10, F-12, F-13); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
+Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-04, F-06, F-07, F-08, F-10, F-11, F-12, F-13); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
 
 ## Summary by severity
 
@@ -8,7 +8,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 |----------|----------|
 | CRITICAL | none |
 | MAJOR | none open. F-02 (L2) is **Fixed** (branch `fix/F-02-supplier-retry-reply`, migration `0004_supplier_retry_reply.sql`) |
-| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · ~~F-12 a movement over 2,147,483,647 pieces overflows `total_qty`~~ **Fixed** · ~~F-13 `NaN` prices are stored~~ **Fixed** · F-14 a movement worth over 999,999,999,999.99 overflows `total_cost` / `total_selling` · F-15 (candidate) Add item: typed text or a tap on Save is sometimes lost |
+| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · ~~F-11 tap targets under 48 px~~ **Fixed** · ~~F-12 a movement over 2,147,483,647 pieces overflows `total_qty`~~ **Fixed** · ~~F-13 `NaN` prices are stored~~ **Fixed** · F-14 a movement worth over 999,999,999,999.99 overflows `total_cost` / `total_selling` · F-15 (candidate) Add item: typed text or a tap on Save is sometimes lost · F-16 (candidate) stock list: search text typed right after the page opens is sometimes wiped |
 | NIT | ~~F-04 (L5) `client_ref` reused across functions~~ **Fixed** · ~~F-07 `npm audit` high in dev-only `sharp`~~ **Fixed** |
 
 ## Leads
@@ -116,6 +116,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 - Tests (now normal): `tests/unit/errors.test.ts` "L6 / F-10: an error object without a message shows "Something went wrong."" and "L6 / F-10: no raw Postgres text for ..." (6 cases), plus a check that Supabase auth errors keep their message.
 
 ### F-11: some tap targets are smaller than 48 px
+- **Status: Fixed** on branch `fix/F-11-tap-targets` (see `docs/TROUBLESHOOTING.md`). The text below is the original report.
 - Severity: MINOR (all are reachable and usable; they are just small for a finger on an iPad)
 - Steps: open each screen below in iPad portrait or landscape and measure the control (the T5 check uses 48 px, with 0.5 px tolerance).
 - Expected: every interactive element is at least 48 x 48 CSS px.
@@ -125,7 +126,8 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
   - Adjust (empty and with a line): the two toggle buttons `button.min-h-[44px].rounded-lg` "Count (quantity)" (154.6 x 44) and "Item details" (119.8 x 44).
   - Settings: every shop's `button.btn.btn-ghost` "Rename" is 107.8 x 40 (one per shop).
 - Suggested fix: raise these to `min-h-[48px]` (and the Clear search button to 48 x 48, adding padding around the icon); `.btn` elsewhere already meets 48.
-- Test: `tests/e2e/ux.spec.ts` "UX: interactive elements are at least 48x48 px" for those 6 screens (test.fail, F-11); fixing the app turns each into an unexpected pass. Because `test.fail` would also hide a NEW undersized control on those screens, each of them also has a passing "UX: current behaviour (F-11): the undersized controls are exactly the known ones" test that compares the offenders (element + name + height, repeat count and width ignored) with the list above.
+- Test (now normal): `tests/e2e/ux.spec.ts` "UX: interactive elements are at least 48x48 px" for those 6 screens. The 6 "UX: current behaviour (F-11)" tests that pinned the known offenders were removed with the fix.
+- Not covered by the finding or the fix (no tap-target check opens these states): see "Not covered" in the F-11 entry of `docs/TROUBLESHOOTING.md`.
 
 ### F-12: a movement whose lines add up past 2,147,483,647 pieces fails with `integer out of range`
 - **Status: Fixed** on branch `fix/F-12-movement-total` (migration `0007_movement_total_limit.sql`; see `docs/TROUBLESHOOTING.md`). The text below is the original report.
@@ -164,6 +166,15 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 - Likely link, not proven: all three happen around the moment the code + colour lookup (`findItem`, 300 ms after typing) finishes and the form re-renders (`src/app/add/page.tsx`).
 - Suggested next step: reproduce by hand on an iPad and by slowing the lookup in a test, then decide.
 - Test: none yet that fails every time.
+
+### F-16 (candidate): search text typed right after the stock list opens is sometimes wiped
+- Severity: to be decided (no stock is touched; the owner sees the full list and an empty box). The cause is not proven, and only a test typed fast enough so far.
+- Steps (seen once in a full Playwright run, WebKit, iPad portrait, 2026-12-02): open the stock list and type in the search box at once (about 0.3 s after load).
+- Expected: the typed text stays and the list is filtered.
+- Actual: the box ends up empty, the full list shows, and both `search_items` requests carry no search text (trace). The test then waited 60 s for an item that was not on the first page.
+- Likely cause, not proven: the stock page restores the last search in an effect on mount (`setSearchText(s.search ?? '')`, `src/app/page.tsx`), which overwrites text typed just before it runs.
+- Suggested next step: reproduce with a test that types before the effect runs, then decide.
+- Test: none yet that fails every time. See Flake watch in `docs/TESTING.md`.
 
 ## Checked and fine (no finding)
 - UX (T5), no finding on any of the 15 screen states (every route plus the item sheet, the open shop and Type lists, the item picker results and screens with lines): qty and price inputs have inputmode numeric or decimal; no horizontal scroll in portrait; no native `<select>`; every button, link and input has an accessible name; dark mode loads with no console errors and a darker background than light mode. The checks are proven by a self-test that injects a bad element for each check.

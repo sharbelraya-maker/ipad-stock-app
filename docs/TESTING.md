@@ -80,7 +80,10 @@ Flake watch: under 4 local WebKit workers on Windows, three one-off failures wer
 Seen on 2026-12-02 (F-06 branch, four full runs while a game was using the CPU, one different failure in each; 357 passed / 0 failed once it was closed):
 - add-item "required fields: nothing is saved without a quantity of at least 1": the second Save shows no toast. Also fails on unchanged `main` (4 of 120). With a wait for the "New item: ..." panel before Save: 60 of 60 passed. Likely cause, not proven: the item lookup finishes during the click and moves the button. If so, a real tap on Save can be lost too.
 - add-item "a new item is created ...": the typed supplier note was saved as "Supplier delivery" (once; 20 of 20 alone). Not explained; could be a lost-input bug in the app.
-- ux "dark mode" on the item sheet (click timeout; 12 of 12 alone) and settings CSV import ("Can't reach the database"; 30 of 30 alone): most likely the load.
+- ux "dark mode" on the item sheet (portrait): the click on the stock list item timed out, in two full runs, the second with the machine idle (F-12 branch), so it is NOT load. Passed 12 of 12 and 120 + 120 runs of the dark mode checks alone, and 240 on `main`. Cause unknown; the trace was not kept.
+- settings CSV import ("Can't reach the database"; 30 of 30 alone): most likely the load.
+
+SQL: `created` in the F-02 check "resend for an existing item says created false" once came back true (1 run in about 20). PGlite's `now()` moves in milliseconds (1,866 of 2,000 consecutive pairs were equal), so the item and the delivery can share a `created_at`. Real Postgres has microseconds. The test now pauses 5 ms.
 
 ### After the F-02 fix (branch `fix/F-02-supplier-retry-reply`, 2026-12-01, merged with main: F-01/F-08/F-10 and F-03 fixes)
 
@@ -98,3 +101,4 @@ Seen on 2026-12-02 (F-06 branch, four full runs while a game was using the CPU, 
 |--------|------------|--------|------------|-------------|
 | `fix/F-06-item-edit-type` | 311 passed, 0 failed, 5 known | 164 passed, 1 expected fail | 357 passed (incl. 12 expected F-11 failures), 15 skipped, 0 failed | ok |
 | `fix/F-13-nan-prices` | 319 passed, 0 failed, 5 known | 164 passed, 1 expected fail | 357 passed (incl. 12 expected F-11 failures), 15 skipped, 0 failed | ok |
+| `fix/F-12-movement-total` | 328 passed, 0 failed, 5 known (F-14 added) | 164 passed, 1 expected fail | 357 passed (incl. 12 expected F-11 failures), 15 skipped, 0 failed (second run; see Flake watch) | ok |

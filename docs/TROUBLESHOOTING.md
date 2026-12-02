@@ -4,6 +4,16 @@ Fixed bugs and their root causes, newest first. Each entry is added by `/fix-bug
 
 Entry format: **finding ID: title** · symptom · root cause · fix · files touched · test name.
 
+## F-06: create_movement accepted type ITEM_EDIT and moved stock
+*Fixed on branch `fix/F-06-item-edit-type`, 2026-12-02.*
+
+- **Symptom:** a signed-in user calling `create_movement('ITEM_EDIT', ...)` directly saved an ITEM_EDIT that added stock and could not be voided (rule 8). Not reachable from the app's screens.
+- **Root cause:** `create_movement` takes any `movement_type`; only the shop rule looked at the type, so ITEM_EDIT fell into the "stock in" branch.
+- **Fix:** new migration `0005_create_movement_no_item_edit.sql` replaces `create_movement` (body identical to 0003) and raises "An item edit cannot be saved as a stock movement." (22023) for ITEM_EDIT. `edit_item` writes its own rows and is unchanged.
+- **Files touched:** `supabase/migrations/0005_create_movement_no_item_edit.sql` (new), `scripts/test-sql.mjs`, `scripts/demo-server.mjs`, `tests/sql/rules.mjs`, `README.md`, `docs/`.
+- **Test:** `npm run test:sql`, `tests/sql/rules.mjs`: "R8 / F-06: create_movement refuses type ITEM_EDIT ..." and "R4 / F-06: the refused ITEM_EDIT left no movement". Before: accepted, stock 11 -> 16. After: refused, stock 11, no movement.
+- **Live database:** run `0005_create_movement_no_item_edit.sql` once in the SQL Editor (not done from here). It does not look for ITEM_EDIT entries with stock that may already have been saved this way.
+
 ## F-07: `npm audit` reported 1 high in the `sharp` dev dependency
 *Fixed on branch `fix/F-07-sharp-audit`, 2026-12-02.*
 

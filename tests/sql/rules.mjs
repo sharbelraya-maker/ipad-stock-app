@@ -1,6 +1,6 @@
 // Rule-level checks that the area files above don't cover: table constraints, snapshots, money, ITEM_EDIT via create_movement,
 // and a deterministic random walk that keeps the integrity check honest.
-import { db, USER_A as A, USER_B as B, ok, expectError, known, errorOf, as, one, mkItem, mkShop, move, voidMove, qtyOf, integrityClean, integrityRows, countRows } from './harness.mjs';
+import { db, USER_A as A, USER_B as B, ok, expectError, errorOf, as, one, mkItem, mkShop, move, voidMove, qtyOf, integrityClean, integrityRows, countRows } from './harness.mjs';
 
 export async function run() {
   console.log('\nRules (constraints, snapshots, money, ITEM_EDIT, random walk)');
@@ -53,14 +53,9 @@ export async function run() {
   await expectError(() => as(A, `select public.edit_item($1, 'RULE-1B', 'Red', '', 0.1, 0.2, '   ')`, [it]), 'reason', 'R8: a blank reason is refused');
   const viaMove = await errorOf(() => move(A, 'ITEM_EDIT', null, null, 'sneaky', [{ item_id: it, quantity: 5 }]));
   const stockAfter = await qtyOf(A, it);
-  known('F-06', viaMove !== null && stockAfter === 11,
-    `R8: create_movement refuses type ITEM_EDIT (actual: ${viaMove === null ? `accepted, stock moved 11 -> ${stockAfter}, and it cannot be voided` : viaMove})`);
-  if (viaMove === null) {
-    const ghostEdit = (await one(A, `select id from public.movements where note = 'sneaky'`)).id;
-    ok((await errorOf(() => voidMove(A, ghostEdit))) !== null, 'F-06 current behaviour: the stock moved by that ITEM_EDIT cannot be voided');
-    ok(await integrityClean(A), 'F-06 current behaviour: integrity still counts the ITEM_EDIT line, so the check stays clean');
-    await move(A, 'TRANSFER_OUT', shop.id, null, 'F-06 cleanup', [{ item_id: it, quantity: stockAfter - 11 }]);
-  }
+  ok(viaMove !== null && viaMove.includes('An item edit cannot be saved as a stock movement') && stockAfter === 11,
+    `R8 / F-06: create_movement refuses type ITEM_EDIT with a readable message and moves no stock (actual: ${viaMove === null ? `accepted, stock moved 11 -> ${stockAfter}` : viaMove})`);
+  ok(await countRows('movements', `note = 'sneaky'`) === 0, 'R4 / F-06: the refused ITEM_EDIT left no movement');
 
   // R9: snapshots follow the price at the time of each movement
   await one(A, `select public.edit_item($1, 'RULE-1B', 'Red', '', 3, 7, 'reprice')`, [it]);

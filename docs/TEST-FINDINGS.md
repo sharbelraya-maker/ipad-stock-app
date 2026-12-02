@@ -1,6 +1,6 @@
 # Test findings
 
-Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-08, F-10); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
+Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-07, F-08, F-10); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
 
 ## Summary by severity
 
@@ -9,7 +9,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 | CRITICAL | none |
 | MAJOR | none open. F-02 (L2) is **Fixed** (branch `fix/F-02-supplier-retry-reply`, migration `0004_supplier_retry_reply.sql`) |
 | MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · F-06 `create_movement` accepts ITEM_EDIT · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · F-12 a movement over 2,147,483,647 pieces overflows `total_qty` · F-13 (candidate) `NaN` prices are stored |
-| NIT | F-04 (L5) `client_ref` reused across functions · F-07 `npm audit` high in dev-only `sharp` |
+| NIT | F-04 (L5) `client_ref` reused across functions · ~~F-07 `npm audit` high in dev-only `sharp`~~ **Fixed** |
 
 ## Leads
 
@@ -79,6 +79,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 - Test: `tests/sql/rules.mjs` "R8: create_movement refuses type ITEM_EDIT" (KNOWN F-06).
 
 ### F-07: `npm audit` reports 1 high in the `sharp` dev dependency
+- **Status: Fixed** on branch `fix/F-07-sharp-audit` (see `docs/TROUBLESHOOTING.md`). The text below is the original report.
 - Severity: NIT
 - Steps: `npm audit` (sharp 0.34.5; libvips, libheif and librsvg advisories; the fix is sharp 0.35.6, a breaking change).
 - Check of the "dev only" claim: `sharp` is in `devDependencies` and is imported only by `scripts/make-icons.mjs` (`npm run icons`), which renders the app's own SVG to PNG icons. Nothing in `src/` imports it, it isn't in the static export, and no untrusted images go through it. No runtime exposure.

@@ -4,6 +4,15 @@ Fixed bugs and their root causes, newest first. Each entry is added by `/fix-bug
 
 Entry format: **finding ID: title** · symptom · root cause · fix · files touched · test name.
 
+## F-07: `npm audit` reported 1 high in the `sharp` dev dependency
+*Fixed on branch `fix/F-07-sharp-audit`, 2026-12-02.*
+
+- Symptom: `npm install` / `npm audit` reported 1 high severity vulnerability (`sharp` 0.34.5: libvips, libheif and librsvg advisories).
+- Root cause: `sharp` was pinned to 0.34.5 in `devDependencies`. Only `npm run icons` uses it, on the app's own SVG, so the live app was never exposed. Next.js brought its own copy (0.35.5), which the audit did not flag.
+- Fix: pinned `sharp` to 0.35.6 (not `npm audit fix --force`). Next.js now shares that copy. 0.35.6 needs Node 20.9 or newer; Netlify and CI use 22. The icons were regenerated and their pixels are the same, so the files in `public/icons/` are unchanged.
+- Files: `package.json`, `package-lock.json`, `docs/TEST-FINDINGS.md`, `docs/TROUBLESHOOTING.md`.
+- Test: no app test (tooling). `npm audit`: 1 high -> 0.
+
 ## F-02: Add item showed the retry's quantity after a resend
 *Fixed on branch `fix/F-02-supplier-retry-reply` (lead L2), 2026-12-01.*
 

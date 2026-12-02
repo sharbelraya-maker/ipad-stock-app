@@ -71,7 +71,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1â€
 - Test: `tests/sql/dates.mjs` "L4 current behaviour: ..." (asserts today's behaviour) and "L4: a future or implausibly old movement date is refused" (KNOWN F-05; the expectation is a proposal).
 
 ### F-06: create_movement accepts type ITEM_EDIT and moves stock
-- **Status: Fixed** on branch `fix/F-06-item-edit-type` (see `docs/TROUBLESHOOTING.md`). The text below is the original report.
+- **Status: Fixed** on branch `fix/F-06-item-edit-type` (migration `0005_create_movement_no_item_edit.sql`; see `docs/TROUBLESHOOTING.md`). The text below is the original report.
 - Severity: MINOR (not reachable from the UI; needs a signed-in user calling the API directly)
 - Steps: as a signed-in user, `select create_movement('ITEM_EDIT', null, null, 'x', '[{"item_id": "<id>", "quantity": 5}]')`.
 - Expected: refused. Rule 8: ITEM_EDIT never moves stock and can't be voided; only `edit_item` makes one.

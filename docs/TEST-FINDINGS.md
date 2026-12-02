@@ -8,7 +8,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 |----------|----------|
 | CRITICAL | none |
 | MAJOR | none open. F-02 (L2) is **Fixed** (branch `fix/F-02-supplier-retry-reply`, migration `0004_supplier_retry_reply.sql`) |
-| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · ~~F-12 a movement over 2,147,483,647 pieces overflows `total_qty`~~ **Fixed** · ~~F-13 `NaN` prices are stored~~ **Fixed** · F-14 a movement worth over 999,999,999,999.99 overflows `total_cost` / `total_selling` |
+| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · ~~F-12 a movement over 2,147,483,647 pieces overflows `total_qty`~~ **Fixed** · ~~F-13 `NaN` prices are stored~~ **Fixed** · F-14 a movement worth over 999,999,999,999.99 overflows `total_cost` / `total_selling` · F-15 (candidate) Add item: typed text or a tap on Save is sometimes lost |
 | NIT | ~~F-04 (L5) `client_ref` reused across functions~~ **Fixed** · ~~F-07 `npm audit` high in dev-only `sharp`~~ **Fixed** |
 
 ## Leads
@@ -152,6 +152,18 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 - Actual: `numeric field overflow`, because `movements.total_cost` and `total_selling` are `numeric(14,2)`. The app shows "A number is too large. Check the quantities and prices and try again." (F-10). Nothing is saved (all-or-nothing holds).
 - Suggested fix: check the running totals in `create_movement` as F-12 does for the quantity, in a new migration.
 - Test: `tests/sql/import.mjs` "F-14: a movement whose value is past 999,999,999,999.99 is refused with a readable message" (KNOWN F-14).
+
+### F-15 (candidate): Add item sometimes loses typed text, or a tap on Save
+- Severity: to be decided (no wrong stock seen: an empty quantity is refused; a lost note is saved as "Supplier delivery"). The cause is not proven, and it may be a test-tool effect.
+- Steps (seen in full Playwright runs, WebKit, iPad portrait, 2026-12-02): fill the Add item form quickly and press Save.
+- Expected: every typed value is kept and one tap saves.
+- Actual, three different symptoms:
+  - `add-item.spec.ts` "Save & add another ...": the quantity "3" was typed and the box was empty when Save was tapped, so the form showed "Enter how many arrived (1 or more)". The trace has no `receive_from_supplier` request, so the database was not involved. Seen once.
+  - `add-item.spec.ts` "a new item is created ...": the typed supplier note was saved as "Supplier delivery". Seen once.
+  - `add-item.spec.ts` "required fields ...": the second Save shows no error toast. Also on unchanged `main` (4 of 120 runs). With a wait for the "New item: ..." panel before Save: 60 of 60 passed.
+- Likely link, not proven: all three happen around the moment the code + colour lookup (`findItem`, 300 ms after typing) finishes and the form re-renders (`src/app/add/page.tsx`).
+- Suggested next step: reproduce by hand on an iPad and by slowing the lookup in a test, then decide.
+- Test: none yet that fails every time.
 
 ## Checked and fine (no finding)
 - UX (T5), no finding on any of the 15 screen states (every route plus the item sheet, the open shop and Type lists, the item picker results and screens with lines): qty and price inputs have inputmode numeric or decimal; no horizontal scroll in portrait; no native `<select>`; every button, link and input has an accessible name; dark mode loads with no console errors and a darker background than light mode. The checks are proven by a self-test that injects a bad element for each check.

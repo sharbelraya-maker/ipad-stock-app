@@ -50,7 +50,7 @@ begin
       from public.movements where owner_id = v_uid and client_ref = p_client_ref;
     if found then
       -- F-04: the ref belongs to another kind of entry, so this is not a resend
-      if v_prev_type <> p_type or v_prev_by not in ('create_movement') then
+      if v_prev_type <> p_type or v_prev_by <> 'create_movement' then
         raise exception 'This entry was already used for a different save. Start a new entry and try again.' using errcode = '22023';
       end if;
       return v_id;

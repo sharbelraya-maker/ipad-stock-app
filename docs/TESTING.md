@@ -4,7 +4,7 @@
 
 | What | Command | Notes |
 |------|---------|-------|
-| SQL | `npm run test:sql` | `scripts/test-sql.mjs` (runner + core checks) and `tests/sql/*.mjs` (one file per area, shared helpers in `harness.mjs`): runs every migration `0001` to `0006` in order (each twice) + seed on in-memory Postgres (PGlite). Prints `N passed, 0 failed, K known findings`; a `KNOWN F-xx` line is a recorded app finding and does not fail the run |
+| SQL | `npm run test:sql` | `scripts/test-sql.mjs` (runner + core checks) and `tests/sql/*.mjs` (one file per area, shared helpers in `harness.mjs`): runs every migration `0001` to `0007` in order (each twice) + seed on in-memory Postgres (PGlite). Prints `N passed, 0 failed, K known findings`; a `KNOWN F-xx` line is a recorded app finding and does not fail the run |
 | Types | `npm run lint` | `tsc --noEmit`; also type-checks `tests/` and the configs |
 | Unit | `npm run test:unit` (`npx vitest run`) | Vitest, `tests/unit/**/*.test.ts`, pure logic in `src/lib` |
 | E2E | `npm run test:e2e` (`npx playwright test`) | Playwright, WebKit "iPad (gen 7)" in portrait and landscape. Starts `node scripts/demo-server.mjs --build --port 8787` (or reuses a running one locally) |

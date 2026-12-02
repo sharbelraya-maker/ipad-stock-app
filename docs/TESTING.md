@@ -65,7 +65,7 @@ Changed specs (adjust, item, settings, ux) with `--repeat-each=2` (504 runs): 47
 
 | Suite | Result |
 |-------|--------|
-| `npm run test:sql` | 319 passed, 0 failed, 5 known findings after the F-13 fix (311 / 0 / 5 after F-06, 311 / 0 / 6 before it; baseline 72; 305 / 0 / 8 after the F-01/F-08/F-10 fix, 307 / 0 / 7 after the F-03 fix on top, 311 / 0 / 6 after the F-02 fix on top) |
+| `npm run test:sql` | 325 passed, 0 failed, 4 known findings after the F-12 fix (319 / 0 / 5 after F-13, 311 / 0 / 5 after F-06, 311 / 0 / 6 before it; baseline 72; 305 / 0 / 8 after the F-01/F-08/F-10 fix, 307 / 0 / 7 after the F-03 fix on top, 311 / 0 / 6 after the F-02 fix on top) |
 | `npm run lint` | ok |
 | `npx vitest run` | 165 tests: 164 passed, 1 expected fail (F-09) |
 | `npx playwright test` | 186 tests x 2 projects (iPad portrait + landscape): 357 passed (incl. 12 expected failures for F-11), 15 skipped (horizontal-scroll check in landscape); last run on Chromium, see below |

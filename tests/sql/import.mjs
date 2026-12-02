@@ -1,5 +1,5 @@
 // import_items: atomic batch, overflow, blank prices, p_update_prices, raw error texts (lead L1).
-import { USER_A as A, ok, expectError, isAppRefusal, errorOf, as, one, mkItem, move, qtyOf, integrityClean, countRows } from './harness.mjs';
+import { USER_A as A, ok, expectError, known, isAppRefusal, errorOf, as, one, mkItem, move, qtyOf, integrityClean, countRows } from './harness.mjs';
 
 // Raw Postgres wording that must never reach the user (F-01 / L6).
 const RAW = /violates|check constraint|out of range|overflow|invalid input syntax|relation "|SQLSTATE|public\./i;
@@ -49,8 +49,8 @@ export async function run() {
 
   // F-12: movements.total_qty is an integer, so a movement whose quantities add up past 2147483647 is refused in plain words. Each row is valid.
   const e2h = await errorOf(() => imp([{ code: 'IMP-SUM1', color: 'red', qty: 2147483647 }, { code: 'IMP-SUM2', color: 'red', qty: 5 }]));
-  ok((await as(A, `select * from public.items where code like 'IMP-SUM%'`)).length === 0, 'F-12: ...and the whole batch rolled back');
   ok(isAppRefusal(e2h) && !RAW.test(e2h) && e2h.includes('too large'), `F-12: a batch whose rows add up past 2147483647 pieces is refused with a readable message -> "${e2h}"`);
+  ok((await as(A, `select * from public.items where code like 'IMP-SUM%'`)).length === 0, 'F-12: ...and the whole batch rolled back');
   const big = 2147483647;
   const sumA = await mkItem(A, 'SUM-A', 'red', 0);
   const sumB = await mkItem(A, 'SUM-B', 'red', 0);
@@ -63,11 +63,21 @@ export async function run() {
     await expectError(() => move(A, 'STOCK_IN', null, null, '', lines), 'too large (the most is 2,147,483,647 pieces)', `F-12: create_movement refuses a total above the limit (${name})`);
   }
   ok(await qtyOf(A, sumA) === 0 && await qtyOf(A, sumB) === 0 && await countRows('movements') === sumMovs, 'R4 / F-12: the refused movements changed no stock and saved nothing');
-  await move(A, 'STOCK_IN', null, null, '', [{ item_id: sumA, quantity: big - 1 }, { item_id: sumB, quantity: 1 }]);
+  const full = await move(A, 'STOCK_IN', null, null, '', [{ item_id: sumA, quantity: big - 1 }, { item_id: sumB, quantity: 1 }]);
+  const fullHead = await one(A, `select total_qty, line_count from public.movements where id = $1`, [full]);
+  ok(fullHead.total_qty === big && fullHead.line_count === 2, 'F-12: the header of a total of exactly 2147483647 stores that total and 2 lines');
   ok(await qtyOf(A, sumA) === big - 1 && await qtyOf(A, sumB) === 1 && await integrityClean(A), 'F-12: a total of exactly 2147483647 pieces is still saved');
   await move(A, 'STOCK_IN', null, null, '', [{ item_id: sumB, quantity: big - 1 }]);
+  const cntMovs = await countRows('movements');
   await expectError(() => move(A, 'ADJUSTMENT', null, null, '', [{ item_id: sumA, counted_qty: 0 }, { item_id: sumB, counted_qty: 0 }]), 'too large (the most is 2,147,483,647 pieces)', 'F-12: a count that takes out more than the limit in total is refused too');
   ok(await qtyOf(A, sumA) === big - 1 && await qtyOf(A, sumB) === big && await integrityClean(A), 'R4 / F-12: the refused count changed no stock');
+  ok(await countRows('movements') === cntMovs, 'R4 / F-12: the refused count saved no movement');
+
+  // F-14: movements.total_cost / total_selling are numeric(14,2), so a movement worth 1,000,000,000,000.00 or more overflows them.
+  const pricey = await mkItem(A, 'VALUE-BIG', 'red', 0, 9999999999.99, 1);
+  const e14 = await errorOf(() => move(A, 'STOCK_IN', null, null, '', [{ item_id: pricey, quantity: 200 }]));
+  ok(e14 !== null && await qtyOf(A, pricey) === 0, `F-14 current behaviour: a movement worth 2 trillion is refused and changes no stock -> "${e14}"`);
+  known('F-14', isAppRefusal(e14) && !RAW.test(e14), 'F-14: a movement whose value is past 999,999,999,999.99 is refused with a readable message (actual: raw "numeric field overflow")');
 
   // Stock total overflow when adding
   const near = await mkItem(A, 'IMP-NEAR', 'red', 2000000000);

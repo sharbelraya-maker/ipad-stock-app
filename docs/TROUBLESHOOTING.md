@@ -83,5 +83,5 @@ Entry format: **finding ID: title** · symptom · root cause · fix · files tou
 - **Side effect to know:** `parseQty` is also used by Add item, so a quantity above 2,147,483,647 there now fails the form check ("Enter how many arrived (1 or more)") instead of reaching the database. The text is not exact for that case; a clearer message is a small follow-up if you want it.
 - **Left as is (0002):** only direct API calls can see these differences from `0001` — a number with a tab/newline around it, an exponent like `1e-50` and `5.` are not read the same as before. The app sends none of them.
 - **Live database:** run `0002_import_validation.sql` once in the Supabase SQL Editor (safe to run again, changes no table or stock). Until then the app still works but a bad CSV row shows the generic "A value is not allowed..." / "A number is too large..." sentence instead of naming the row.
-- **Not fixed, found on the way:** F-12 (a movement whose lines add up past 2,147,483,647 pieces overflows `movements.total_qty`), logged in `docs/TEST-FINDINGS.md`.
+- **Not fixed at the time, found on the way (fixed later, see F-12):** F-12 (a movement whose lines add up past 2,147,483,647 pieces overflows `movements.total_qty`), logged in `docs/TEST-FINDINGS.md`.
 

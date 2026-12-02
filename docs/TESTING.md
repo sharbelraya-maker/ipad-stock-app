@@ -77,6 +77,11 @@ CI: `.github/workflows/test.yml` runs SQL, types, unit and build on every pull r
 
 Flake watch: under 4 local WebKit workers on Windows, three one-off failures were seen and didn't repeat on reruns: add-item "Save & add another" (landscape), ux "no native select" on the item sheet, and one WebKit worker crash. If one recurs in CI, open the trace from the uploaded `playwright-report` artifact before changing the test.
 
+Seen on 2026-12-02 (F-06 branch, four full runs while a game was using the CPU, one different failure in each; 357 passed / 0 failed once it was closed):
+- add-item "required fields: nothing is saved without a quantity of at least 1": the second Save shows no toast. Also fails on unchanged `main` (4 of 120). With a wait for the "New item: ..." panel before Save: 60 of 60 passed. Likely cause, not proven: the item lookup finishes during the click and moves the button. If so, a real tap on Save can be lost too.
+- add-item "a new item is created ...": the typed supplier note was saved as "Supplier delivery" (once; 20 of 20 alone). Not explained; could be a lost-input bug in the app.
+- ux "dark mode" on the item sheet (click timeout; 12 of 12 alone) and settings CSV import ("Can't reach the database"; 30 of 30 alone): most likely the load.
+
 ### After the F-02 fix (branch `fix/F-02-supplier-retry-reply`, 2026-12-01, merged with main: F-01/F-08/F-10 and F-03 fixes)
 
 | Suite | Result |
@@ -86,3 +91,9 @@ Flake watch: under 4 local WebKit workers on Windows, three one-off failures wer
 | `npx vitest run` | 165 tests: 164 passed, 1 expected fail (F-09) |
 | `npx playwright test` | 186 tests x 2 projects = 372 runs (main had 187: the "L2 current behaviour" test that recorded the bug was removed). Run on **Chromium with the iPad viewports** (WebKit is not installed in the cloud container): 357 passed (incl. the 12 expected F-11 failures), 15 skipped, 0 failed. In the first run `stock.spec` "quantity sorts also order the unfiltered seeded list" failed once (portrait); it passed 3/3 with `--repeat-each=3` on its own and in a second full run: the same Chromium flake seen before this fix, recheck on WebKit |
 | `npm run build` | ok |
+
+### Fix stack of 2026-12-02 (Windows, WebKit, 4 workers, machine idle)
+
+| Branch | `test:sql` | Vitest | Playwright | lint, build |
+|--------|------------|--------|------------|-------------|
+| `fix/F-06-item-edit-type` | 311 passed, 0 failed, 5 known | 164 passed, 1 expected fail | 357 passed (incl. 12 expected F-11 failures), 15 skipped, 0 failed | ok |

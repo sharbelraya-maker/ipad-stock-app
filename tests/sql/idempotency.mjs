@@ -67,6 +67,7 @@ export async function run() {
     `F-02: the repeated reply carries the saved line (quantity 4, qty_before 0, item IDEM-SUP red); actual ${JSON.stringify(again)}`);
   // a resend for an item that already existed: created must be false, numbers from the saved line (10 -> 13, not +9)
   await mkItem(A, 'IDEM-EX', 'blue', 10, 5, 12);
+  await new Promise((r) => setTimeout(r, 5)); // PGlite's now() has millisecond steps: without a pause the item and the delivery can get the same created_at, which receive_from_supplier reads as 'created by this call'
   const ref7 = 'cccccccc-0000-0000-0000-000000000007';
   const exFirst = (await one(A, `select public.receive_from_supplier('IDEM-EX', 'blue', '', 5, 12, 3, null, null, $1) as r`, [ref7])).r;
   const exAgain = (await one(A, `select public.receive_from_supplier('IDEM-EX', 'blue', '', 5, 12, 9, null, null, $1) as r`, [ref7])).r;

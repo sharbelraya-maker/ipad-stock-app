@@ -1,6 +1,6 @@
 # Test findings
 
-Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-06, F-07, F-08, F-10); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
+Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-06, F-07, F-08, F-10, F-13); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
 
 ## Summary by severity
 
@@ -8,7 +8,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 |----------|----------|
 | CRITICAL | none |
 | MAJOR | none open. F-02 (L2) is **Fixed** (branch `fix/F-02-supplier-retry-reply`, migration `0004_supplier_retry_reply.sql`) |
-| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · F-12 a movement over 2,147,483,647 pieces overflows `total_qty` · F-13 (candidate) `NaN` prices are stored |
+| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · F-12 a movement over 2,147,483,647 pieces overflows `total_qty` · ~~F-13 `NaN` prices are stored~~ **Fixed** |
 | NIT | F-04 (L5) `client_ref` reused across functions · ~~F-07 `npm audit` high in dev-only `sharp`~~ **Fixed** |
 
 ## Leads
@@ -135,12 +135,13 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 - Test: `tests/sql/import.mjs` "F-12: a batch whose rows add up past 2147483647 pieces is refused with a readable message" (KNOWN F-12).
 
 ### F-13 (candidate, found by the reviewer of the F-01/F-08/F-10 fix): a price of `NaN` is stored
+- **Status: Fixed** on branch `fix/F-13-nan-prices` (migration `0006_no_nan_prices.sql`; see `docs/TROUBLESHOOTING.md`). The text below is the original report.
 - Severity: MINOR (needs a signed-in user calling the API directly; not reachable from the UI)
 - Steps: `select public.create_item('NAN1', 'red', '', 'NaN', 'NaN', 1, null)` (also `receive_from_supplier`, `edit_item`).
 - Expected: refused, like a negative price (rule 12: money is exact decimals).
 - Actual: Postgres accepts `'NaN'::numeric` and the `price >= 0` check lets it through, so NaN prices are stored. `import_items` now refuses it (0002 only accepts digits), the other functions do not.
 - Suggested fix: refuse `NaN` in each write function (or add `check (cost_price = cost_price)` style constraints) in a `0003_*.sql`.
-- Test: none yet; needs a KNOWN F-13 check in `tests/sql/rules.mjs` once the owner approves the finding.
+- Tests: `tests/sql/rules.mjs` "R12 / F-13: ... refuses a NaN price" (6 checks: both prices in each of the 3 functions), "R4 / F-13: the refused NaN prices changed no stock or price and saved no item or movement" and "R12 / F-13: no item holds a NaN price".
 
 ## Checked and fine (no finding)
 - UX (T5), no finding on any of the 15 screen states (every route plus the item sheet, the open shop and Type lists, the item picker results and screens with lines): qty and price inputs have inputmode numeric or decimal; no horizontal scroll in portrait; no native `<select>`; every button, link and input has an accessible name; dark mode loads with no console errors and a darker background than light mode. The checks are proven by a self-test that injects a bad element for each check.

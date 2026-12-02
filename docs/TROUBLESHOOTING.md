@@ -4,6 +4,16 @@ Fixed bugs and their root causes, newest first. Each entry is added by `/fix-bug
 
 Entry format: **finding ID: title** · symptom · root cause · fix · files touched · test name.
 
+## F-13: a price of `NaN` was stored
+*Fixed on branch `fix/F-13-nan-prices`, 2026-12-02.*
+
+- **Symptom:** `create_item`, `receive_from_supplier` and `edit_item` accepted `'NaN'` as a cost or selling price from a direct API call. Not reachable from the app's screens.
+- **Root cause:** `'NaN'::numeric` is valid in Postgres, and NaN counts as larger than every number, so neither `< 0` in the functions nor `>= 0` on the table catches it.
+- **Fix:** new migration `0006_no_nan_prices.sql`: the three functions raise "Prices must be numbers." (22023). `import_items` already refused it (0002).
+- **Files touched:** `supabase/migrations/0006_no_nan_prices.sql` (new), `scripts/test-sql.mjs`, `scripts/demo-server.mjs`, `tests/sql/rules.mjs`, `README.md`, `docs/`.
+- **Test:** `npm run test:sql`, `tests/sql/rules.mjs` "R12 / F-13: ..." and "R4 / F-13: ...". The finding had no test; these were added first and failed (the calls were accepted).
+- **Live database:** run `0006_no_nan_prices.sql` once in the SQL Editor (not done from here). It does not correct NaN prices that may already be saved.
+
 ## F-06: create_movement accepted type ITEM_EDIT and moved stock
 *Fixed on branch `fix/F-06-item-edit-type`, 2026-12-02.*
 

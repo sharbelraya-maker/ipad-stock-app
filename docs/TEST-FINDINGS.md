@@ -1,6 +1,6 @@
 # Test findings
 
-Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-06, F-07, F-08, F-10, F-12, F-13); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
+Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-04, F-06, F-07, F-08, F-10, F-12, F-13); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
 
 ## Summary by severity
 
@@ -9,7 +9,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 | CRITICAL | none |
 | MAJOR | none open. F-02 (L2) is **Fixed** (branch `fix/F-02-supplier-retry-reply`, migration `0004_supplier_retry_reply.sql`) |
 | MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · ~~F-12 a movement over 2,147,483,647 pieces overflows `total_qty`~~ **Fixed** · ~~F-13 `NaN` prices are stored~~ **Fixed** · F-14 a movement worth over 999,999,999,999.99 overflows `total_cost` / `total_selling` |
-| NIT | F-04 (L5) `client_ref` reused across functions · ~~F-07 `npm audit` high in dev-only `sharp`~~ **Fixed** |
+| NIT | ~~F-04 (L5) `client_ref` reused across functions~~ **Fixed** · ~~F-07 `npm audit` high in dev-only `sharp`~~ **Fixed** |
 
 ## Leads
 
@@ -19,7 +19,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 | L2 Add item toast on retry | confirmed, MAJOR (silent wrong stock on screen), **Fixed** in `fix/F-02-supplier-retry-reply` | F-02 | E2E (T4): after a save whose answer is lost, changing the qty 4 -> 9 and saving again shows "Added 9 pcs to X (now 9)" in the toast and "+9 · now 9" in Saved just now, while the database holds 4 (one movement, the item screen says 4). Rule 5 itself holds: nothing is saved twice |
 | L3 Deactivated shops | confirmed, MINOR, fixed | F-03 | TRANSFER_OUT refused (0003); RECEIVE_BACK still allowed |
 | L4 Dates | confirmed, MINOR (owner decision) | F-05 | |
-| L5 `client_ref` across functions | confirmed, NIT | F-04 | |
+| L5 `client_ref` across functions | confirmed, NIT, **fixed** | F-04 | Refused by 0008 |
 | L6 Raw Postgres messages | confirmed, MINOR; **fixed** | F-01, F-10 | Was: `toAppError` passed 23514 through as raw text and showed any other unmapped error (22003 overflow, 22P02, unknown) as is. Now fixed: `tests/unit/errors.test.ts` "L6 / F-10: no raw Postgres text for ..." (6 cases) and the E2E toast check in the L1 test. Network, 23505 (items, shops), 23503 and sign-out were mapped properly before and still are |
 
 ## Findings
@@ -54,13 +54,14 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 - Test: `tests/sql/shops.mjs` "F-03 / L3: ..." (3 normal checks now; they were KNOWN F-03 before the fix).
 
 ### F-04 (L5): a client_ref used by one function swallows a different call in another
+- **Status: Fixed** on branch `fix/F-04-client-ref-reuse` (migration `0008_client_ref_one_use.sql`; see `docs/TROUBLESHOOTING.md`). The text below is the original report.
 - Severity: NIT (only if the client reuses a ref across screens)
 - Steps: `create_movement(..., ref)`, then `receive_from_supplier(..., ref)` for a different item. Also `receive_from_supplier` then `create_movement`, and `edit_item` then `create_movement`, with the same ref.
 - Expected: the second call does not report success for something it didn't save.
 - Actual: the second call returns the first movement (`repeated: true`) and saves nothing; no error is shown.
 - Note (after F-02): the `receive_from_supplier` repeat reply is now built from the first saved line, so with a ref used by `create_movement` (several lines) it describes an arbitrary line of that movement (`limit 1`, no order), and with a ref used by `edit_item` it says quantity 0.
 - Suggested fix: on a repeat, check that type and item match the request, otherwise raise an error. The client makes a fresh ref per form, so this is low risk today.
-- Test: `tests/sql/idempotency.mjs` "L5 current behaviour: ..." checks and three KNOWN F-04 checks: "L5: a ref used by another movement does not swallow a different delivery", "L5: a ref used by a supplier delivery does not swallow a RECEIVE_BACK (reverse direction)" and "L5: a ref used by edit_item does not swallow a STOCK_IN".
+- Tests (now normal): `tests/sql/idempotency.mjs` "L5 / F-04: ..." (6 refusals, in every direction between `create_movement`, `receive_from_supplier` and `edit_item`, and a check that none saved anything) and "R5 / F-04: a resend of a delivery saved before 0008 still returns the first save". The "current behaviour" checks were removed.
 
 ### F-05 (L4): any movement date is accepted
 - Severity: MINOR (needs the owner's decision on the intended rule)

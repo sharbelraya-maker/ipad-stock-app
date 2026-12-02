@@ -4,6 +4,17 @@ Fixed bugs and their root causes, newest first. Each entry is added by `/fix-bug
 
 Entry format: **finding ID: title** · symptom · root cause · fix · files touched · test name.
 
+## F-04: a client_ref used by one function swallowed a different call in another
+*Fixed on branch `fix/F-04-client-ref-reuse` (lead L5), 2026-12-02.*
+
+- **Symptom:** a ref used by `create_movement` made `receive_from_supplier` return "repeated" with an unrelated movement and save nothing, and the same in the other directions. Only a risk if the client reuses a ref; the app makes a fresh one per form.
+- **Root cause:** each function looks up `client_ref` alone and treats any match as its own resend.
+- **Fix:** new migration `0008_client_ref_one_use.sql`: a new column `movements.made_by` records which function saved the entry, and a match from another function (or another type) raises "This entry was already used for a different save. Start a new entry and try again." (22023). The type alone is not enough, because a plain STOCK_IN and a supplier delivery share it. A row from before 0008 has `made_by` null and is checked by type only. A resend of the same function still returns the first save, including with corrected values (rule 5, F-02).
+- **Not covered:** a resend for a different item in the same function is still answered with the first save, as before (F-02 relies on it when the code was corrected).
+- **Files touched:** `supabase/migrations/0008_client_ref_one_use.sql` (new), `scripts/test-sql.mjs`, `scripts/demo-server.mjs`, `tests/sql/idempotency.mjs`, `README.md`, `docs/`.
+- **Test:** `npm run test:sql`, `tests/sql/idempotency.mjs` "L5 / F-04: ...". Before: all 6 refusals FAIL (the calls returned without error). After: all pass.
+- **Live database:** run `0008_client_ref_one_use.sql` once in the SQL Editor (not done from here). It adds one empty column. A backup made after it restores only into a database that has it.
+
 ## F-12: a movement adding up past 2,147,483,647 pieces failed with raw text
 *Fixed on branch `fix/F-12-movement-total`, 2026-12-02.*
 

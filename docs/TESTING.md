@@ -97,3 +97,4 @@ Seen on 2026-12-02 (F-06 branch, four full runs while a game was using the CPU, 
 | Branch | `test:sql` | Vitest | Playwright | lint, build |
 |--------|------------|--------|------------|-------------|
 | `fix/F-06-item-edit-type` | 311 passed, 0 failed, 5 known | 164 passed, 1 expected fail | 357 passed (incl. 12 expected F-11 failures), 15 skipped, 0 failed | ok |
+| `fix/F-13-nan-prices` | 319 passed, 0 failed, 5 known | 164 passed, 1 expected fail | 357 passed (incl. 12 expected F-11 failures), 15 skipped, 0 failed | ok |

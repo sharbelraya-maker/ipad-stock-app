@@ -114,7 +114,7 @@ You'll create three free accounts. Your friend can create them with their email 
 7. Then `supabase/migrations/0005_create_movement_no_item_edit.sql` the same way. It makes the database refuse a direct API call that saves an "item edit" as a stock movement. It changes no table and no stock, and is safe to run twice.
 8. Then `supabase/migrations/0006_no_nan_prices.sql` the same way. It makes the database refuse a price that is not a number (`NaN`) from a direct API call. It changes no table and no stock, and is safe to run twice.
 9. Then `supabase/migrations/0007_movement_total_limit.sql` the same way. It makes the database explain in plain words when one movement or one CSV batch adds up to more than 2,147,483,647 pieces. It changes no table and no stock, and is safe to run twice.
-10. Then `supabase/migrations/0008_client_ref_one_use.sql` the same way. It makes the database refuse a save whose reference was already used for a different kind of entry, instead of reporting success. It adds one empty column (`made_by`) to `movements` and changes no stock. It is safe to run twice.
+10. Then `supabase/migrations/0008_client_ref_one_use.sql` the same way. It makes the database refuse a save whose reference was already used for a different kind of entry, instead of reporting success. It adds one empty column (`made_by`) to `movements` and changes no stock. A backup made after it can only be restored into a database that has it. It is safe to run twice.
 11. Check: left menu → **Table Editor** shows `items`, `shops`, `movements`, `movement_lines` and `backup_log`, each with an "RLS enabled" mark.
 
 ### Step 4 — Supabase: the login (one user only)

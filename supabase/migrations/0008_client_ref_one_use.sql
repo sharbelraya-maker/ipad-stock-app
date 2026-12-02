@@ -50,7 +50,7 @@ begin
       from public.movements where owner_id = v_uid and client_ref = p_client_ref;
     if found then
       -- F-04: the ref belongs to another kind of entry, so this is not a resend
-      if v_prev_type <> p_type or v_prev_by <> 'create_movement' then
+      if v_prev_type is distinct from p_type or v_prev_by <> 'create_movement' then
         raise exception 'This entry was already used for a different save. Start a new entry and try again.' using errcode = '22023';
       end if;
       return v_id;
@@ -210,6 +210,9 @@ begin
   -- existing item ... created false" in tests/sql/idempotency.mjs).
   -- item_code / item_color name the SAVED item: the resend may carry a corrected code or color.
   if p_client_ref is not null then
+    -- One call per ref at a time. Without this, a resend that overlaps the first save (still uncommitted) misses it here,
+    -- waits on the item lock, and create_movement below would then refuse it as "a different save" (rule 5).
+    perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_client_ref::text, 0));
     -- F-04: the ref belongs to another kind of entry, so this is not a resend
     if exists (select 1 from public.movements
                 where owner_id = v_uid and client_ref = p_client_ref

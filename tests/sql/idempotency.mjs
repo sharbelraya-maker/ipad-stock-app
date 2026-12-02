@@ -46,7 +46,7 @@ export async function run() {
   ok(siErr !== null && siErr.includes(REUSED), `L5 / F-04: a ref used by a supplier delivery does not swallow a STOCK_IN either (reverse direction, same type) -> "${siErr}"`);
   // ref across edit_item, both ways
   const ref5 = 'cccccccc-0000-0000-0000-000000000005';
-  await one(A, `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Edit via ref', 1, 2, 'why', null, $2) as id`, [other, ref5]);
+  const ed5 = (await one(A, `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Edit via ref', 1, 2, 'why', null, $2) as id`, [other, ref5])).id;
   const edErr = await errorOf(() => one(A, `select public.create_movement('STOCK_IN', null, null, '', $1::jsonb, $2) as id`, [JSON.stringify([{ item_id: other, quantity: 4 }]), ref5]));
   ok(edErr !== null && edErr.includes(REUSED), `L5 / F-04: a ref used by edit_item does not swallow a STOCK_IN -> "${edErr}"`);
   const ed2Err = await errorOf(() => one(A, `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Other edit', 1, 2, 'why', null, $2) as id`, [other, ref4]));
@@ -55,10 +55,33 @@ export async function run() {
   ok(rcvErr !== null && rcvErr.includes(REUSED), `L5 / F-04: a ref used by edit_item does not swallow a delivery -> "${rcvErr}"`);
   ok(await qtyOf(A, other) === 0 && (await one(A, `select description from public.items where id = $1`, [other])).description === 'Edit via ref' && await countRows('movements') === afterS1 + 1,
     'L5 / F-04: none of the refused calls moved stock, changed the item or saved a movement');
-  // a delivery saved before 0008 has no record of which function made it: its resend must still work
-  await db.exec(`update public.movements set made_by = null where client_ref = '${ref4}'`);
-  const legacy = (await one(A, `select public.receive_from_supplier('IDEM-1', 'red', '', 5, 15, 3, null, null, $1) as r`, [ref4])).r;
-  ok(legacy.repeated === true && legacy.movement_id === s1.movement_id, 'R5 / F-04: a resend of a delivery saved before 0008 still returns the first save');
+  // create_movement then edit_item (the direction not covered above), and one create_movement type then another
+  const ref8 = 'cccccccc-0000-0000-0000-000000000008';
+  const t8 = (await one(A, `select public.create_movement('TRANSFER_OUT', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: it, quantity: 1 }]), ref8])).id;
+  const before8 = { movs: await countRows('movements'), it: await qtyOf(A, it), other: await qtyOf(A, other) };
+  const refused = async (name, sql, params) => {
+    const err = await errorOf(() => one(A, sql, params));
+    ok(err !== null && err.includes(REUSED), `L5 / F-04: ${name} -> "${err}"`);
+  };
+  await refused('a ref used by create_movement does not swallow an item edit', `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Third edit', 1, 2, 'why', null, $2) as id`, [other, ref8]);
+  await refused('a ref used by a TRANSFER_OUT does not swallow a RECEIVE_BACK (same function, other type)', `select public.create_movement('RECEIVE_BACK', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: other, quantity: 4 }]), ref8]);
+  // rows saved before 0008 have made_by null: the type still tells different entries apart, and resends still work
+  await db.exec(`update public.movements set made_by = null where client_ref in ('${ref4}', '${ref5}', '${ref8}')`);
+  await refused('a delivery saved before 0008: its ref does not swallow a RECEIVE_BACK', `select public.create_movement('RECEIVE_BACK', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: other, quantity: 4 }]), ref4]);
+  await refused('a delivery saved before 0008: its ref does not swallow an item edit', `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Fourth edit', 1, 2, 'why', null, $2) as id`, [other, ref4]);
+  await refused('an item edit saved before 0008: its ref does not swallow a delivery', `select public.receive_from_supplier('IDEM-OTHER', 'red', '', 1, 2, 7, null, null, $1) as r`, [ref5]);
+  const lDel = (await one(A, `select public.receive_from_supplier('IDEM-1', 'red', '', 5, 15, 3, null, null, $1) as r`, [ref4])).r;
+  const lMov = (await one(A, `select public.create_movement('TRANSFER_OUT', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: it, quantity: 1 }]), ref8])).id;
+  const lEd = (await one(A, `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Edit via ref', 1, 2, 'why', null, $2) as id`, [other, ref5])).id;
+  ok(lDel.repeated === true && lDel.movement_id === s1.movement_id && lMov === t8 && lEd === ed5,
+    'R5 / F-04: resends of a delivery, a transfer and an item edit saved before 0008 still return the first save');
+  ok(await countRows('movements') === before8.movs && await qtyOf(A, it) === before8.it && await qtyOf(A, other) === before8.other && (await one(A, `select description from public.items where id = $1`, [other])).description === 'Edit via ref',
+    'R5 / F-04: ...and neither those resends nor the refusals above saved a movement, moved stock or changed the item');
+  // An overlapping resend can't run here (PGlite has one connection): check that a delivery holds a lock on its ref until it commits.
+  await db.exec(`begin; select set_config('request.jwt.claim.sub', '${A}', true); set local role authenticated; select public.receive_from_supplier('IDEM-LOCK', 'red', '', 1, 2, 1, null, null, 'cccccccc-0000-0000-0000-000000000009'); reset role;`);
+  const locks = (await db.query(`select count(*)::int as n from pg_locks where locktype = 'advisory'`)).rows[0].n;
+  await db.exec('rollback;');
+  ok(locks === 1 && await countRows('items', `code = 'IDEM-LOCK'`) === 0, 'R5 / F-04: a delivery with a client_ref holds one advisory lock until it commits, so an overlapping resend waits for it');
 
   // supplier resend with a different qty: the reply must describe what was SAVED (DB side of lead L2)
   const ref6 = 'cccccccc-0000-0000-0000-000000000006';

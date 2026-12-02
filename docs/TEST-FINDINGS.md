@@ -134,7 +134,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1â€
 - Suggested fix: make `total_qty` and the running total `bigint` in a `0003_*.sql`, or refuse such a movement with a readable message. Ask the owner whether this can ever happen in practice.
 - Test: `tests/sql/import.mjs` "F-12: a batch whose rows add up past 2147483647 pieces is refused with a readable message" (KNOWN F-12).
 
-### F-13 (candidate, found by the reviewer of the F-01/F-08/F-10 fix): a price of `NaN` is stored
+### F-13 (found by the reviewer of the F-01/F-08/F-10 fix): a price of `NaN` is stored
 - **Status: Fixed** on branch `fix/F-13-nan-prices` (migration `0006_no_nan_prices.sql`; see `docs/TROUBLESHOOTING.md`). The text below is the original report.
 - Severity: MINOR (needs a signed-in user calling the API directly; not reachable from the UI)
 - Steps: `select public.create_item('NAN1', 'red', '', 'NaN', 'NaN', 1, null)` (also `receive_from_supplier`, `edit_item`).

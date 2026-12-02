@@ -2,7 +2,7 @@
 -- Before: the second call found the first movement, reported success ("repeated") and saved nothing.
 -- movements.made_by records which function saved the entry. The type alone is not enough: a plain STOCK_IN and a supplier
 -- delivery have the same type. Rows saved before this file have made_by null and are checked by type only.
--- create_movement is the body from 0007, receive_from_supplier and edit_item the ones from 0006, each plus the check.
+-- create_movement is the body from 0007, receive_from_supplier and edit_item the ones from 0006, each plus the check; receive_from_supplier also locks the ref.
 -- Resends of the same function still return the first save (rule 5). Safe to run twice; it changes no stock.
 
 alter table public.movements add column if not exists made_by text;

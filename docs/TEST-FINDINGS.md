@@ -61,7 +61,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1â€
 - Actual: the second call returns the first movement (`repeated: true`) and saves nothing; no error is shown.
 - Note (after F-02): the `receive_from_supplier` repeat reply is now built from the first saved line, so with a ref used by `create_movement` (several lines) it describes an arbitrary line of that movement (`limit 1`, no order), and with a ref used by `edit_item` it says quantity 0.
 - Suggested fix: on a repeat, check that type and item match the request, otherwise raise an error. The client makes a fresh ref per form, so this is low risk today.
-- Tests (now normal): `tests/sql/idempotency.mjs` "L5 / F-04: ..." (11 refusals: every direction between `create_movement`, `receive_from_supplier` and `edit_item`, another type of the same function, and rows saved before 0008; none saved anything) and "R5 / F-04: ..." (resends of rows saved before 0008, and the lock an overlapping resend waits on). The "current behaviour" checks were removed.
+- Tests (now normal): `tests/sql/idempotency.mjs` "L5 / F-04: ..." (12 refusals: every direction between `create_movement`, `receive_from_supplier` and `edit_item`, another type of the same function, and rows saved before 0008; none saved anything) and "R5 / F-04: ..." (resends of rows saved before 0008, and the lock an overlapping resend waits on). The "current behaviour" checks were removed.
 
 ### F-05 (L4): any movement date is accepted
 - Severity: MINOR (needs the owner's decision on the intended rule)

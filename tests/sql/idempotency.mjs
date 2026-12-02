@@ -65,6 +65,7 @@ export async function run() {
   };
   await refused('a ref used by create_movement does not swallow an item edit', `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Third edit', 1, 2, 'why', null, $2) as id`, [other, ref8]);
   await refused('a ref used by a TRANSFER_OUT does not swallow a RECEIVE_BACK (same function, other type)', `select public.create_movement('RECEIVE_BACK', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: other, quantity: 4 }]), ref8]);
+  await refused('a ref used by create_movement with no type at all is refused', `select public.create_movement(null, null, null, '', $1::jsonb, $2) as id`, [JSON.stringify([{ item_id: other, quantity: 4 }]), ref8]);
   // rows saved before 0008 have made_by null: the type still tells different entries apart, and resends still work
   await db.exec(`update public.movements set made_by = null where client_ref in ('${ref4}', '${ref5}', '${ref8}')`);
   await refused('a delivery saved before 0008: its ref does not swallow a RECEIVE_BACK', `select public.create_movement('RECEIVE_BACK', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: other, quantity: 4 }]), ref4]);
@@ -79,7 +80,8 @@ export async function run() {
     'R5 / F-04: ...and neither those resends nor the refusals above saved a movement, moved stock or changed the item');
   // An overlapping resend can't run here (PGlite has one connection): check that a delivery holds a lock on its ref until it commits.
   await db.exec(`begin; select set_config('request.jwt.claim.sub', '${A}', true); set local role authenticated; select public.receive_from_supplier('IDEM-LOCK', 'red', '', 1, 2, 1, null, null, 'cccccccc-0000-0000-0000-000000000009'); reset role;`);
-  const locks = (await db.query(`select count(*)::int as n from pg_locks where locktype = 'advisory'`)).rows[0].n;
+  const locks = (await db.query(`select count(*)::int as n from pg_locks where locktype = 'advisory' and objsubid = 1
+    and (classid::bigint << 32 | objid::bigint) = hashtextextended('${A}' || 'cccccccc-0000-0000-0000-000000000009', 0)`)).rows[0].n;
   await db.exec('rollback;');
   ok(locks === 1 && await countRows('items', `code = 'IDEM-LOCK'`) === 0, 'R5 / F-04: a delivery with a client_ref holds one advisory lock until it commits, so an overlapping resend waits for it');
 

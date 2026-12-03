@@ -112,7 +112,8 @@ You'll create three free accounts. Your friend can create them with their email 
 5. Then `supabase/migrations/0003_transfer_out_active_shop.sql` the same way. It makes the database refuse a transfer out to a deactivated shop. Run the files in number order. If you ever run one of them again, run every later file again after it, in order: later files replace functions from earlier ones, so an old file run alone puts the old version back (for example 0003 puts back the `create_movement` from before 0005).
 6. Then `supabase/migrations/0004_supplier_retry_reply.sql` the same way. It makes Add item, after a lost answer and a resend, report the delivery that was really saved instead of the resent quantity. It changes no table and no stock, and is safe to run twice. In general, run every later numbered file in that folder in order; an already running project only needs the files it has not run yet.
 7. Then `supabase/migrations/0005_create_movement_no_item_edit.sql` the same way. It makes the database refuse a direct API call that saves an "item edit" as a stock movement. It changes no table and no stock, and is safe to run twice.
-8. Check: left menu → **Table Editor** shows `items`, `shops`, `movements`, `movement_lines` and `backup_log`, each with an "RLS enabled" mark.
+8. Then `supabase/migrations/0006_no_nan_prices.sql` the same way. It makes the database refuse a price that is not a number (`NaN`) from a direct API call. It changes no table and no stock, and is safe to run twice.
+9. Check: left menu → **Table Editor** shows `items`, `shops`, `movements`, `movement_lines` and `backup_log`, each with an "RLS enabled" mark.
 
 ### Step 4 — Supabase: the login (one user only)
 
@@ -254,7 +255,7 @@ Use a **test** Supabase project (free accounts can have two), or do this **befor
 ## 8. Updating the app later
 
 - **Code changes:** push to GitHub (`main` branch). Netlify rebuilds and deploys automatically in 1–2 minutes. On the iPad, close and reopen the app to get the new version.
-- **Database changes:** add a new numbered file in `supabase/migrations/` (use the next free number; after `0005_create_movement_no_item_edit.sql` that is `0006_….sql`) and run it once in the SQL Editor. Never edit or re-run old migrations on the live database without a backup.
+- **Database changes:** add a new numbered file in `supabase/migrations/` (use the next free number; after `0006_no_nan_prices.sql` that is `0007_….sql`) and run it once in the SQL Editor. Never edit or re-run old migrations on the live database without a backup.
 
 ---
 

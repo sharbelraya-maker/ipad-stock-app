@@ -4,6 +4,16 @@ Fixed bugs and their root causes, newest first. Each entry is added by `/fix-bug
 
 Entry format: **finding ID: title** · symptom · root cause · fix · files touched · test name.
 
+## F-09: round2 rounded 1.005 to 1.00, the database to 1.01
+*Fixed on branch `fix/F-09-round2`, 2026-12-02.*
+
+- **Symptom:** a price typed with a third decimal of 5 could be one cent lower than the database's own rounding: 1.005 was sent as 1.00, 1.255 as 1.25, 10.075 as 10.07.
+- **Root cause:** `round2` did `Math.round(n * 100) / 100`, and `1.005 * 100` is 100.49999999999999 in floats.
+- **Fix:** `round2` (`src/lib/format.ts`) moves the decimal point in the number's decimal string (`1.005` -> `"1.005e2"`), rounds that, and divides by 100. The exponent is split off first, because `"1e-7e2"` is not a number. NaN, Infinity and whole numbers are returned as they are: `prepareRows` compares `round2(cost) > MAX_PRICE`, so Infinity must stay Infinity for a huge price to be listed as too large, and 1e21 must not drift. Same signature; CSV import, Add item and Item details all get it.
+- **Not covered:** prices already saved one cent low are not corrected. A negative half (-1.005) still rounds up to -1.00 (the database gives -1.01); every screen refuses a negative price.
+- **Files touched:** `src/lib/format.ts`, `tests/unit/format.test.ts`, `tests/unit/csv.test.ts`, `docs/`.
+- **Test:** `tests/unit/format.test.ts` "R12 / F-09: ..." and "F-09: ...", `tests/unit/csv.test.ts` "R12 / F-09: ..." and "L1 / F-09: ...". Before: 5 failed (1.005, 1.255, 10.075, 1e21, the CSV price). After: all pass.
+
 ## F-11: some tap targets were smaller than 48 px
 *Fixed on branch `fix/F-11-tap-targets`, 2026-12-02.*
 

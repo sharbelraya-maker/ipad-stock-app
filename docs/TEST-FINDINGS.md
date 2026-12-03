@@ -1,6 +1,6 @@
 # Test findings
 
-Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-04, F-06, F-07, F-08, F-10, F-11, F-12, F-13); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
+Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-04, F-06, F-07, F-08, F-09, F-10, F-11, F-12, F-13); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
 
 ## Summary by severity
 
@@ -8,7 +8,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 |----------|----------|
 | CRITICAL | none |
 | MAJOR | none open. F-02 (L2) is **Fixed** (branch `fix/F-02-supplier-retry-reply`, migration `0004_supplier_retry_reply.sql`) |
-| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · ~~F-11 tap targets under 48 px~~ **Fixed** · ~~F-12 a movement over 2,147,483,647 pieces overflows `total_qty`~~ **Fixed** · ~~F-13 `NaN` prices are stored~~ **Fixed** · F-14 a movement worth over 999,999,999,999.99 overflows `total_cost` / `total_selling` · F-15 (candidate) Add item: typed text or a tap on Save is sometimes lost · F-16 (candidate) stock list: search text typed right after the page opens is sometimes wiped |
+| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · ~~F-09 `round2(1.005)` ≠ DB rounding~~ **Fixed** · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · ~~F-11 tap targets under 48 px~~ **Fixed** · ~~F-12 a movement over 2,147,483,647 pieces overflows `total_qty`~~ **Fixed** · ~~F-13 `NaN` prices are stored~~ **Fixed** · F-14 a movement worth over 999,999,999,999.99 overflows `total_cost` / `total_selling` · F-15 (candidate) Add item: typed text or a tap on Save is sometimes lost · F-16 (candidate) stock list: search text typed right after the page opens is sometimes wiped |
 | NIT | ~~F-04 (L5) `client_ref` reused across functions~~ **Fixed** · ~~F-07 `npm audit` high in dev-only `sharp`~~ **Fixed** |
 
 ## Leads
@@ -99,12 +99,13 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 - Tests (now normal): `tests/unit/format.test.ts` "L1 / F-08: a quantity above the 32-bit integer limit is refused ..." and the six `tests/unit/csv.test.ts` "L1 / F-08: ..." tests. End to end: `tests/e2e/settings.spec.ts` "F-08: a quantity above 2147483647 and a price above 9999999999.99 are listed as skipped rows; the other rows import".
 
 ### F-09: round2 rounds 1.005 to 1.00, the database to 1.01
+- **Status: Fixed** on branch `fix/F-09-round2` (see `docs/TROUBLESHOOTING.md`). The text below is the original report.
 - Severity: MINOR (one cent on a CSV price typed with 3 decimals)
 - Steps: `round2(1.005)`. The CSV import rounds prices with it before sending them.
 - Expected: 1.01, as the database rounds (rule 12; the SQL checks assert prices are rounded as decimals).
 - Actual: 1 (the float 1.005 is 1.00499999...). 2.675 happens to give 2.68, so only some half cases are off.
 - Suggested fix: round on the decimal string, or send the raw value and let `numeric(12,2)` round it.
-- Test: `tests/unit/format.test.ts` "R12 / F-09: round2(1.005) = 1.01 like the database" (it.fails).
+- Tests (now normal): `tests/unit/format.test.ts` "R12 / F-09: round2(...) = ... like the database" and the two "F-09: ..." tests (exponent form, NaN and Infinity); `tests/unit/csv.test.ts` "R12 / F-09: a price typed 1.005 is sent as 1.01 ..." and "L1 / F-09: a price too large to be a finite number ...".
 
 ### F-10 (L6): toAppError shows raw Postgres text for unmapped errors
 - **Status: Fixed** on branch `fix/F-01-F-10-F-08-import-errors` (see `docs/TROUBLESHOOTING.md`). The text below is the original report (steps, expected, actual); the tests named under it are the current ones and now pass as normal tests.

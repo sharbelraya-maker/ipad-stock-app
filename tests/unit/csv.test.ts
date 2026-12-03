@@ -64,6 +64,11 @@ describe('prepareRows (row validation)', () => {
     const r = prepareRows([{ c: 'A', k: 'red', p: '3.456' }], full({ code: 'c', color: 'k', cost_price: 'p' }), '').rows[0];
     expect(r.cost_price).toBe(3.46);
   });
+  it('R12 / F-09: a price typed 1.005 is sent as 1.01, as the database rounds it', () => {
+    const r = prepareRows([{ c: 'A', k: 'red', p: '1.005', s: '$10.075' }], full({ code: 'c', color: 'k', cost_price: 'p', selling_price: 's' }), '').rows[0];
+    expect(r.cost_price).toBe(1.01);
+    expect(r.selling_price).toBe(10.08);
+  });
   it('missing price and qty columns import as 0', () => {
     const p = prepareRows([{ c: 'A', k: 'red' }], full({ code: 'c', color: 'k' }), '');
     expect(p.rows).toEqual([{ code: 'A', color: 'red', description: '', cost_price: 0, selling_price: 0, qty: 0 }]);
@@ -199,6 +204,15 @@ describe('prepareRows (row validation)', () => {
       expect(p.invalid.map((i) => i.line)).toEqual([2, 3, 4]);
       expect(p.invalid[0].reason).toMatch(/cost "99999999999" is too large/);
       expect(p.invalid[1].reason).toMatch(/selling price "10000000000" is too large/);
+    });
+    it('L1 / F-09: a price too large to be a finite number is still listed as an invalid row', () => {
+      const huge = '9'.repeat(400); // Number(huge) is Infinity
+      const p = prepareRows([{ c: 'A', k: 'red', cost: huge }, { c: 'B', k: 'red', sell: huge }, { c: 'C', k: 'red', cost: '1e400' }], map, '');
+      expect(p.rows).toEqual([]);
+      expect(p.invalid.map((i) => i.line)).toEqual([2, 3, 4]);
+      expect(p.invalid[0].reason).toMatch(/^cost .* is too large/);
+      expect(p.invalid[1].reason).toMatch(/^selling price .* is too large/);
+      expect(p.invalid[2].reason).toMatch(/^cost "1e400" is not a price/);
     });
     it('L1 / F-08: the largest price numeric(12,2) holds is accepted', () => {
       const p = prepareRows([{ c: 'A', k: 'red', cost: '9999999999.99', sell: '9999999999.99' }], map, '');

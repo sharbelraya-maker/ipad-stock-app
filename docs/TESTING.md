@@ -4,7 +4,7 @@
 
 | What | Command | Notes |
 |------|---------|-------|
-| SQL | `npm run test:sql` | `scripts/test-sql.mjs` (runner + core checks) and `tests/sql/*.mjs` (one file per area, shared helpers in `harness.mjs`): runs `0001_init.sql`, `0002_import_validation.sql`, `0003_transfer_out_active_shop.sql` and `0004_supplier_retry_reply.sql` (each twice) + seed on in-memory Postgres (PGlite). Prints `N passed, 0 failed, K known findings`; a `KNOWN F-xx` line is a recorded app finding and does not fail the run |
+| SQL | `npm run test:sql` | `scripts/test-sql.mjs` (runner + core checks) and `tests/sql/*.mjs` (one file per area, shared helpers in `harness.mjs`): runs every migration `0001` to `0005` in order (each twice) + seed on in-memory Postgres (PGlite). Prints `N passed, 0 failed, K known findings`; a `KNOWN F-xx` line is a recorded app finding and does not fail the run |
 | Types | `npm run lint` | `tsc --noEmit`; also type-checks `tests/` and the configs |
 | Unit | `npm run test:unit` (`npx vitest run`) | Vitest, `tests/unit/**/*.test.ts`, pure logic in `src/lib` |
 | E2E | `npm run test:e2e` (`npx playwright test`) | Playwright, WebKit "iPad (gen 7)" in portrait and landscape. Starts `node scripts/demo-server.mjs --build --port 8787` (or reuses a running one locally) |
@@ -52,7 +52,7 @@ Each business rule in CLAUDE.md and the checks that would catch it breaking. Che
 | 5 client_ref saves once | E2E (resilience.spec): "R5: the server saved but the answer was lost; pressing Confirm again does not save a second time"; "a double tap on Confirm transfer saves once"; "a double tap on Apply adjustment saves once"; "Enter pressed twice while a delivery is being saved (Add item) saves once"; E2E "L2: after a retry the screen shows the stock that was really saved" (a retry saves nothing new); R5: same entry sent twice is saved once (4 -> 5, not 6); R5: same delivery sent twice is saved once; R5: edit_item with the same client_ref returns the first edit and logs it once; R5: create_movement resent with a different qty returns the first one; R5/R11: a client_ref is scoped to its owner; L5 current behaviour: ... (cross-function reuse) |
 | 6 Unique code + colour | R6: duplicate code+color is refused (case/space-insensitive); R6: another user may have the same code; R6: edit to an existing code + color refused; R6: the unique index refuses code+colour duplicates; R6: existing item matched case/space-insensitively; R6: the same item twice in a batch is one item; unit: R6: 23505 on items maps to a readable message; R6: the same code + colour in a CSV is merged (csv.test.ts); E2E: add-item.spec "the item is matched case-insensitively and ignoring spaces around the code" (no second item is created); settings.spec CSV preview merges the same code + colour |
 | 7 Shop rules per type | R7: transfer needs a shop; R7: stock in has no shop; R7: can't use another user's shop; R7: RECEIVE_BACK needs a shop; R7: ADJUSTMENT has no shop; R7: the table refuses a TRANSFER_OUT without a shop / an ADJUSTMENT that has a shop; E2E: transfer.spec / receive.spec "a shop is required: Review is refused with Pick a shop and nothing is saved"; settings.spec "...a deactivated shop is not offered in Transfer out"; F-03 / L3 (fixed, 0003): transfer out to a deactivated shop is refused with a readable message / the refused transfer changed no stock and saved no movement / after the shop is reactivated a transfer out works again; L3: RECEIVE_BACK from a deactivated shop stays allowed |
-| 8 ITEM_EDIT | R8: Item details edit saved; R8: edit logged in History with old -> new; R8: editing details does not change stock; R8: edit with no change refused; R8: edit needs a reason; R8: item edits cannot be voided; R8: an ITEM_EDIT line stores quantity 0 and the same qty before and after; R8: create_movement refuses type ITEM_EDIT (KNOWN F-06); unit: R8: shows old and new for a text field / formats prices as money (format.test.ts); E2E: adjust.spec "an item edit is logged in History as Item edited with old -> new, and stock is unchanged" (reason required, line quantity 0, no void button), "code and colour can be corrected" |
+| 8 ITEM_EDIT | R8: Item details edit saved; R8: edit logged in History with old -> new; R8: editing details does not change stock; R8: edit with no change refused; R8: edit needs a reason; R8: item edits cannot be voided; R8: an ITEM_EDIT line stores quantity 0 and the same qty before and after; R8 / F-06 (fixed, 0005): create_movement refuses type ITEM_EDIT; R4 / F-06: the refused ITEM_EDIT left no movement; unit: R8: shows old and new for a text field / formats prices as money (format.test.ts); E2E: adjust.spec "an item edit is logged in History as Item edited with old -> new, and stock is unchanged" (reason required, line quantity 0, no void button), "code and colour can be corrected" |
 | 9 Price snapshots | R9: movement cost/selling totals use price snapshot; R9: void after a price change keeps the line snapshot prices; R9: a new movement snapshots the new prices; R9: older lines keep the old cost; E2E: add-item.spec "a new item is created..." and transfer.spec "stock drops after Confirm" assert the cost and selling snapshot on the saved line |
 | 10 ADJUSTMENT differences | R10: unchanged item skipped; lines store the difference; R10: adjustment with no difference refused; R10: an ADJUSTMENT line stores counted qty, qty before/after and the difference; R10: the same item twice in a count is refused; R10: voiding an ADJUSTMENT that lowered / raised stock; E2E: adjust.spec "a count applies the difference, needs a reason...", "a count above the stock adds the difference", "items whose count equals the stock are skipped; a count with no difference at all is refused" |
 | 11 RLS | R11: user B cannot see user A items; R11: anonymous visitors cannot read items; R11: a user can't insert a backup_log row with source 'github'; R11: a user can read the GitHub backup rows / can't see other users' backup rows; R11: item_movements / list_movements return nothing for another user's item; R11: a direct update of shops.owner_id is refused; R11: user B cannot edit/move/void user A's item or movement; E2E: login.spec (signed-out visitor sees only the sign-in form; wrong password / wrong email refused, no session stored) |
@@ -65,7 +65,7 @@ Changed specs (adjust, item, settings, ux) with `--repeat-each=2` (504 runs): 47
 
 | Suite | Result |
 |-------|--------|
-| `npm run test:sql` | 311 passed, 0 failed, 6 known findings (baseline 72; 305 / 0 / 8 after the F-01/F-08/F-10 fix, 307 / 0 / 7 after the F-03 fix on top, 311 / 0 / 6 after the F-02 fix on top) |
+| `npm run test:sql` | 311 passed, 0 failed, 5 known findings after the F-06 fix (311 / 0 / 6 before it; baseline 72; 305 / 0 / 8 after the F-01/F-08/F-10 fix, 307 / 0 / 7 after the F-03 fix on top, 311 / 0 / 6 after the F-02 fix on top) |
 | `npm run lint` | ok |
 | `npx vitest run` | 165 tests: 164 passed, 1 expected fail (F-09) |
 | `npx playwright test` | 186 tests x 2 projects (iPad portrait + landscape): 357 passed (incl. 12 expected failures for F-11), 15 skipped (horizontal-scroll check in landscape); last run on Chromium, see below |
@@ -77,6 +77,11 @@ CI: `.github/workflows/test.yml` runs SQL, types, unit and build on every pull r
 
 Flake watch: under 4 local WebKit workers on Windows, three one-off failures were seen and didn't repeat on reruns: add-item "Save & add another" (landscape), ux "no native select" on the item sheet, and one WebKit worker crash. If one recurs in CI, open the trace from the uploaded `playwright-report` artifact before changing the test.
 
+Seen on 2026-12-02 (F-06 branch, four full runs while a game was using the CPU, one different failure in each; 357 passed / 0 failed once it was closed):
+- add-item "required fields: nothing is saved without a quantity of at least 1": the second Save shows no toast. Also fails on unchanged `main` (4 of 120). With a wait for the "New item: ..." panel before Save: 60 of 60 passed. Likely cause, not proven: the item lookup finishes during the click and moves the button. If so, a real tap on Save can be lost too.
+- add-item "a new item is created ...": the typed supplier note was saved as "Supplier delivery" (once; 20 of 20 alone). Not explained; could be a lost-input bug in the app.
+- ux "dark mode" on the item sheet (click timeout; 12 of 12 alone) and settings CSV import ("Can't reach the database"; 30 of 30 alone): most likely the load.
+
 ### After the F-02 fix (branch `fix/F-02-supplier-retry-reply`, 2026-12-01, merged with main: F-01/F-08/F-10 and F-03 fixes)
 
 | Suite | Result |
@@ -86,3 +91,9 @@ Flake watch: under 4 local WebKit workers on Windows, three one-off failures wer
 | `npx vitest run` | 165 tests: 164 passed, 1 expected fail (F-09) |
 | `npx playwright test` | 186 tests x 2 projects = 372 runs (main had 187: the "L2 current behaviour" test that recorded the bug was removed). Run on **Chromium with the iPad viewports** (WebKit is not installed in the cloud container): 357 passed (incl. the 12 expected F-11 failures), 15 skipped, 0 failed. In the first run `stock.spec` "quantity sorts also order the unfiltered seeded list" failed once (portrait); it passed 3/3 with `--repeat-each=3` on its own and in a second full run: the same Chromium flake seen before this fix, recheck on WebKit |
 | `npm run build` | ok |
+
+### Fix stack of 2026-12-02 (Windows, WebKit, 4 workers, machine idle)
+
+| Branch | `test:sql` | Vitest | Playwright | lint, build |
+|--------|------------|--------|------------|-------------|
+| `fix/F-06-item-edit-type` | 311 passed, 0 failed, 5 known | 164 passed, 1 expected fail | 357 passed (incl. 12 expected F-11 failures), 15 skipped, 0 failed | ok |

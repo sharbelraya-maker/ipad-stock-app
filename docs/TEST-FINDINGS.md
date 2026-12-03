@@ -1,6 +1,6 @@
 # Test findings
 
-Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-07, F-08, F-10); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
+Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-06, F-07, F-08, F-10); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
 
 ## Summary by severity
 
@@ -8,7 +8,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 |----------|----------|
 | CRITICAL | none |
 | MAJOR | none open. F-02 (L2) is **Fixed** (branch `fix/F-02-supplier-retry-reply`, migration `0004_supplier_retry_reply.sql`) |
-| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · F-06 `create_movement` accepts ITEM_EDIT · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · F-12 a movement over 2,147,483,647 pieces overflows `total_qty` · F-13 (candidate) `NaN` prices are stored |
+| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · F-12 a movement over 2,147,483,647 pieces overflows `total_qty` · F-13 (candidate) `NaN` prices are stored |
 | NIT | F-04 (L5) `client_ref` reused across functions · ~~F-07 `npm audit` high in dev-only `sharp`~~ **Fixed** |
 
 ## Leads
@@ -71,12 +71,13 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 - Test: `tests/sql/dates.mjs` "L4 current behaviour: ..." (asserts today's behaviour) and "L4: a future or implausibly old movement date is refused" (KNOWN F-05; the expectation is a proposal).
 
 ### F-06: create_movement accepts type ITEM_EDIT and moves stock
+- **Status: Fixed** on branch `fix/F-06-item-edit-type` (migration `0005_create_movement_no_item_edit.sql`; see `docs/TROUBLESHOOTING.md`). The text below is the original report.
 - Severity: MINOR (not reachable from the UI; needs a signed-in user calling the API directly)
 - Steps: as a signed-in user, `select create_movement('ITEM_EDIT', null, null, 'x', '[{"item_id": "<id>", "quantity": 5}]')`.
 - Expected: refused. Rule 8: ITEM_EDIT never moves stock and can't be voided; only `edit_item` makes one.
 - Actual: saved as an ITEM_EDIT movement that adds 5 pieces (treated like a stock-in). `void_movement` refuses it, so that stock can only be corrected with another movement. `stock_integrity_issues()` stays clean because it counts the line.
 - Suggested fix: in `create_movement` allow only the four stock types, in a `0002_*.sql`.
-- Test: `tests/sql/rules.mjs` "R8: create_movement refuses type ITEM_EDIT" (KNOWN F-06).
+- Tests (now normal): `tests/sql/rules.mjs` "R8 / F-06: create_movement refuses type ITEM_EDIT with a readable message and moves no stock" and "R4 / F-06: the refused ITEM_EDIT left no movement".
 
 ### F-07: `npm audit` reports 1 high in the `sharp` dev dependency
 - **Status: Fixed** on branch `fix/F-07-sharp-audit` (see `docs/TROUBLESHOOTING.md`). The text below is the original report.

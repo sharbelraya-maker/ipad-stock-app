@@ -4,6 +4,16 @@ Fixed bugs and their root causes, newest first. Each entry is added by `/fix-bug
 
 Entry format: **finding ID: title** · symptom · root cause · fix · files touched · test name.
 
+## F-11: some tap targets were smaller than 48 px
+*Fixed on branch `fix/F-11-tap-targets`, 2026-12-02.*
+
+- **Symptom:** "Clear search" on the stock list (42.5 x 42.5), the "Filter options" box in a long dropdown (44 high), the Adjust "Count (quantity)" / "Item details" toggle (44 high) and every shop's "Rename" in Settings (40 high) were under the 48 px the README promises.
+- **Root cause:** each had its own smaller height: `h-10 w-10`, `min-h-[44px]` twice, and `.btn-sm` (40 px).
+- **Fix:** 48 px on those four only. Clear search is `h-12 w-12` (51 px, the html font is 17 px) at `right-1`, with the input's right padding raised from `!pr-12` to `!pr-14` so text stops before it. Rename gets `!min-h-[48px]`; the shared `.btn-sm` is unchanged. `Segmented` is also used in the CSV import preview, so that toggle is 48 px too.
+- **Not covered (outside the finding, unchanged):** the `btn-sm` Retry buttons (`src/app/history/page.tsx:121`, `src/app/page.tsx:208`), the offline banner button (`src/components/AppShell.tsx:132`), the 40 px button at `src/app/history/page.tsx:98`, the 44 px saved-item link (`src/app/add/page.tsx:238`), the toast "Dismiss" button (`src/components/Feedback.tsx:70`, about 26 px), the item link on an item-edit movement (`src/app/movement/page.tsx:83`), and `Select` size `sm` (44 px, unused). Sizes read from the code. No tap-target check opens these states.
+- **Files touched:** `src/app/page.tsx`, `src/app/settings/page.tsx`, `src/components/Common.tsx`, `src/components/Select.tsx`, `tests/e2e/ux.spec.ts`, `docs/`.
+- **Test:** `tests/e2e/ux.spec.ts` "UX: interactive elements are at least 48x48 px". Before: 12 failures (6 screens x portrait and landscape). After: 30 of 30 pass (15 screens). The shop-list screen now creates more than 10 shops and waits for the filter box: the box only shows with more than 10 options, so on a fresh database the check could pass without measuring it.
+
 ## F-04: a client_ref used by one function swallowed a different call in another
 *Fixed on branch `fix/F-04-client-ref-reuse` (lead L5), 2026-12-02.*
 

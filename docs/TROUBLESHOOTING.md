@@ -4,6 +4,16 @@ Fixed bugs and their root causes, newest first. Each entry is added by `/fix-bug
 
 Entry format: **finding ID: title** · symptom · root cause · fix · files touched · test name.
 
+## F-12: a movement adding up past 2,147,483,647 pieces failed with raw text
+*Fixed on branch `fix/F-12-movement-total`, 2026-12-02.*
+
+- **Symptom:** a CSV batch or movement whose lines are each valid but add up past 2,147,483,647 pieces failed with `integer out of range` (since F-10 the app showed "A number is too large. Check the quantities and prices and try again."). Nothing was saved.
+- **Root cause:** the running total in `create_movement` and `movements.total_qty` are 32-bit integers, and so is the merged quantity when the same item is listed twice.
+- **Fix:** new migration `0007_movement_total_limit.sql`: the running total is a `bigint`, and the merged quantity and the total are checked, with "The total of this movement is too large (the most is 2,147,483,647 pieces)." (22023). The column type is unchanged. One item's own stock going past the limit still gives the older "A number is too large" message.
+- **Files touched:** `supabase/migrations/0007_movement_total_limit.sql` (new), `scripts/test-sql.mjs`, `scripts/demo-server.mjs`, `tests/sql/import.mjs`, `README.md`, `docs/`.
+- **Test:** `npm run test:sql`, `tests/sql/import.mjs` "F-12: ..." and "R4 / F-12: ...". Before: raw `integer out of range`. After: the message above.
+- **Live database:** run `0007_movement_total_limit.sql` once in the SQL Editor (not done from here).
+
 ## F-13: a price of `NaN` was stored
 *Fixed on branch `fix/F-13-nan-prices`, 2026-12-02.*
 
@@ -73,5 +83,5 @@ Entry format: **finding ID: title** · symptom · root cause · fix · files tou
 - **Side effect to know:** `parseQty` is also used by Add item, so a quantity above 2,147,483,647 there now fails the form check ("Enter how many arrived (1 or more)") instead of reaching the database. The text is not exact for that case; a clearer message is a small follow-up if you want it.
 - **Left as is (0002):** only direct API calls can see these differences from `0001` — a number with a tab/newline around it, an exponent like `1e-50` and `5.` are not read the same as before. The app sends none of them.
 - **Live database:** run `0002_import_validation.sql` once in the Supabase SQL Editor (safe to run again, changes no table or stock). Until then the app still works but a bad CSV row shows the generic "A value is not allowed..." / "A number is too large..." sentence instead of naming the row.
-- **Not fixed, found on the way:** F-12 (a movement whose lines add up past 2,147,483,647 pieces overflows `movements.total_qty`), logged in `docs/TEST-FINDINGS.md`.
+- **Not fixed at the time, found on the way (fixed later, see F-12):** F-12 (a movement whose lines add up past 2,147,483,647 pieces overflows `movements.total_qty`), logged in `docs/TEST-FINDINGS.md`.
 

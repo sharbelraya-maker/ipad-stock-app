@@ -1,6 +1,6 @@
 # Test findings
 
-Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-06, F-07, F-08, F-10, F-13); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
+Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-06, F-07, F-08, F-10, F-12, F-13); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
 
 ## Summary by severity
 
@@ -8,7 +8,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 |----------|----------|
 | CRITICAL | none |
 | MAJOR | none open. F-02 (L2) is **Fixed** (branch `fix/F-02-supplier-retry-reply`, migration `0004_supplier_retry_reply.sql`) |
-| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · F-12 a movement over 2,147,483,647 pieces overflows `total_qty` · ~~F-13 `NaN` prices are stored~~ **Fixed** |
+| MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · F-09 `round2(1.005)` ≠ DB rounding · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · F-11 tap targets under 48 px · ~~F-12 a movement over 2,147,483,647 pieces overflows `total_qty`~~ **Fixed** · ~~F-13 `NaN` prices are stored~~ **Fixed** · F-14 a movement worth over 999,999,999,999.99 overflows `total_cost` / `total_selling` |
 | NIT | F-04 (L5) `client_ref` reused across functions · ~~F-07 `npm audit` high in dev-only `sharp`~~ **Fixed** |
 
 ## Leads
@@ -127,12 +127,13 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 - Test: `tests/e2e/ux.spec.ts` "UX: interactive elements are at least 48x48 px" for those 6 screens (test.fail, F-11); fixing the app turns each into an unexpected pass. Because `test.fail` would also hide a NEW undersized control on those screens, each of them also has a passing "UX: current behaviour (F-11): the undersized controls are exactly the known ones" test that compares the offenders (element + name + height, repeat count and width ignored) with the list above.
 
 ### F-12: a movement whose lines add up past 2,147,483,647 pieces fails with `integer out of range`
+- **Status: Fixed** on branch `fix/F-12-movement-total` (migration `0007_movement_total_limit.sql`; see `docs/TROUBLESHOOTING.md`). The text below is the original report.
 - Severity: MINOR (needs more than two billion pieces in one movement or one 500-row CSV batch; found while testing the F-08 fix)
 - Steps: `import_items` with two valid rows, quantity 2147483647 and quantity 5 (also reachable with `create_movement`).
 - Expected: refused with a readable message, or saved.
 - Actual: `integer out of range`, caused by `movements.total_qty integer` (and `v_total_qty integer` in `create_movement`). Each line is valid and every single item is within its limit, so the CSV preview cannot flag it. Since F-10 the owner sees "A number is too large. Check the quantities and prices and try again." instead of raw text; the whole batch rolls back (all-or-nothing holds).
 - Suggested fix: make `total_qty` and the running total `bigint` in a `0003_*.sql`, or refuse such a movement with a readable message. Ask the owner whether this can ever happen in practice.
-- Test: `tests/sql/import.mjs` "F-12: a batch whose rows add up past 2147483647 pieces is refused with a readable message" (KNOWN F-12).
+- Tests (now normal): `tests/sql/import.mjs` "F-12: a batch whose rows add up past 2147483647 pieces is refused with a readable message", plus `create_movement` with two items, the same item twice, a count (ADJUSTMENT), and a total of exactly 2147483647, which is still saved.
 
 ### F-13 (found by the reviewer of the F-01/F-08/F-10 fix): a price of `NaN` is stored
 - **Status: Fixed** on branch `fix/F-13-nan-prices` (migration `0006_no_nan_prices.sql`; see `docs/TROUBLESHOOTING.md`). The text below is the original report.
@@ -142,6 +143,14 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 - Actual: Postgres accepts `'NaN'::numeric` and the `price >= 0` check lets it through, so NaN prices are stored. `import_items` now refuses it (0002 only accepts digits), the other functions do not.
 - Suggested fix: refuse `NaN` in each write function (or add `check (cost_price = cost_price)` style constraints) in a `0003_*.sql`.
 - Tests: `tests/sql/rules.mjs` "R12 / F-13: ... refuses a NaN price" (6 checks: both prices in each of the 3 functions), "R4 / F-13: the refused NaN prices changed no stock or price and saved no item or movement" and "R12 / F-13: no item holds a NaN price".
+
+### F-14 (found by the reviewer of the F-12 fix): a movement worth 1,000,000,000,000.00 or more fails with `numeric field overflow`
+- Severity: MINOR (needs a movement worth a trillion dollars; found by reading, then reproduced)
+- Steps: an item with cost 9999999999.99, then `create_movement('STOCK_IN', ...)` with quantity 200.
+- Expected: refused with a readable message, or saved.
+- Actual: `numeric field overflow`, because `movements.total_cost` and `total_selling` are `numeric(14,2)`. The app shows "A number is too large. Check the quantities and prices and try again." (F-10). Nothing is saved (all-or-nothing holds).
+- Suggested fix: check the running totals in `create_movement` as F-12 does for the quantity, in a new migration.
+- Test: `tests/sql/import.mjs` "F-14: a movement whose value is past 999,999,999,999.99 is refused with a readable message" (KNOWN F-14).
 
 ## Checked and fine (no finding)
 - UX (T5), no finding on any of the 15 screen states (every route plus the item sheet, the open shop and Type lists, the item picker results and screens with lines): qty and price inputs have inputmode numeric or decimal; no horizontal scroll in portrait; no native `<select>`; every button, link and input has an accessible name; dark mode loads with no console errors and a darker background than light mode. The checks are proven by a self-test that injects a bad element for each check.

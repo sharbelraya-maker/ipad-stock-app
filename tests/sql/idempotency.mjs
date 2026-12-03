@@ -1,5 +1,5 @@
 // client_ref: repeated sends, and a ref reused across functions (lead L5).
-import { USER_A as A, USER_B as B, ok, known, one, mkItem, mkShop, qtyOf, integrityClean, countRows, errorOf, isAppRefusal } from './harness.mjs';
+import { USER_A as A, USER_B as B, db, ok, one, mkItem, mkShop, qtyOf, integrityClean, countRows, errorOf } from './harness.mjs';
 
 export async function run() {
   console.log('\nIdempotency (client_ref) - lead L5');
@@ -26,34 +26,64 @@ export async function run() {
   const mb = (await one(B, `select public.create_movement('STOCK_IN', null, null, '', $1::jsonb, $2) as id`, [JSON.stringify([{ item_id: itB, quantity: 1 }]), ref2])).id;
   ok(mb !== m1 && await qtyOf(B, itB) === 6, 'R5/R11: a client_ref is scoped to its owner (user B can use the same value)');
 
-  // L5: one ref across functions
+  // L5 / F-04: one ref across functions. The second call is refused with a readable message and saves nothing.
+  const REUSED = 'already used for a different save';
   const ref3 = 'cccccccc-0000-0000-0000-000000000003';
-  const base = (await one(A, `select public.create_movement('STOCK_IN', null, null, 'plain', $1::jsonb, $2) as id`, [JSON.stringify([{ item_id: it, quantity: 1 }]), ref3])).id;
+  await one(A, `select public.create_movement('STOCK_IN', null, null, 'plain', $1::jsonb, $2) as id`, [JSON.stringify([{ item_id: it, quantity: 1 }]), ref3]);
   const other = await mkItem(A, 'IDEM-OTHER', 'red', 0);
   const movs0 = await countRows('movements');
-  // errorOf: when F-04 is fixed (a clear error, or a real save) the run reports it instead of crashing
-  let sup = null;
-  const supErr = await errorOf(async () => { sup = (await one(A, `select public.receive_from_supplier('IDEM-OTHER', 'red', '', 1, 2, 7, null, null, $1) as r`, [ref3])).r; });
-  const swallowed = sup !== null && sup.repeated === true;
-  if (swallowed) ok(sup.movement_id === base && sup.item_id === it,
-    'L5 current behaviour: receive_from_supplier with a ref already used by create_movement reports "repeated" and returns THAT unrelated movement');
-  if (swallowed) ok(await qtyOf(A, other) === 0 && await countRows('movements') === movs0, 'L5 current behaviour: ...and saves nothing (IDEM-OTHER stays at 0 pieces)');
-  known('F-04', !swallowed && sup !== null ? sup.repeated === false && await qtyOf(A, other) === 7 : isAppRefusal(supErr),
-    'L5: a ref used by another movement does not swallow a different delivery (actual: silently saved nothing)');
+  const supErr = await errorOf(() => one(A, `select public.receive_from_supplier('IDEM-OTHER', 'red', '', 1, 2, 7, null, null, $1) as r`, [ref3]));
+  ok(supErr !== null && supErr.includes(REUSED), `L5 / F-04: a ref used by another movement does not swallow a different delivery -> "${supErr}"`);
+  ok(await qtyOf(A, other) === 0 && await countRows('movements') === movs0, 'L5 / F-04: ...and the refused delivery saved nothing (IDEM-OTHER stays at 0 pieces)');
   // reverse direction: ref first used by a supplier delivery, then create_movement
   const ref4 = 'cccccccc-0000-0000-0000-000000000004';
   const s1 = (await one(A, `select public.receive_from_supplier('IDEM-1', 'red', '', 5, 15, 3, null, null, $1) as r`, [ref4])).r;
-  let cm = null;
-  const cmErr = await errorOf(async () => { cm = (await one(A, `select public.create_movement('RECEIVE_BACK', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: other, quantity: 4 }]), ref4])).id; });
-  known('F-04', cm === null ? isAppRefusal(cmErr) : cm !== s1.movement_id, 'L5: a ref used by a supplier delivery does not swallow a RECEIVE_BACK (reverse direction)');
-  if (cm !== null) ok(cm === s1.movement_id && await qtyOf(A, other) === 0, 'L5 current behaviour: create_movement with a ref used by a supplier delivery returns the delivery and saves nothing');
-  // ref across edit_item
+  const afterS1 = await countRows('movements');
+  const rbErr = await errorOf(() => one(A, `select public.create_movement('RECEIVE_BACK', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: other, quantity: 4 }]), ref4]));
+  ok(rbErr !== null && rbErr.includes(REUSED), `L5 / F-04: a ref used by a supplier delivery does not swallow a RECEIVE_BACK (reverse direction) -> "${rbErr}"`);
+  // the same STOCK_IN type made by another function: the type alone can't tell them apart
+  const siErr = await errorOf(() => one(A, `select public.create_movement('STOCK_IN', null, null, '', $1::jsonb, $2) as id`, [JSON.stringify([{ item_id: other, quantity: 4 }]), ref4]));
+  ok(siErr !== null && siErr.includes(REUSED), `L5 / F-04: a ref used by a supplier delivery does not swallow a STOCK_IN either (reverse direction, same type) -> "${siErr}"`);
+  // ref across edit_item, both ways
   const ref5 = 'cccccccc-0000-0000-0000-000000000005';
-  const ed = (await one(A, `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Edit via ref', 1, 2, 'why', null, $2) as id`, [other, ref5])).id;
-  let cm2 = null;
-  const cm2Err = await errorOf(async () => { cm2 = (await one(A, `select public.create_movement('STOCK_IN', null, null, '', $1::jsonb, $2) as id`, [JSON.stringify([{ item_id: other, quantity: 4 }]), ref5])).id; });
-  known('F-04', cm2 === null ? isAppRefusal(cm2Err) : cm2 !== ed, 'L5: a ref used by edit_item does not swallow a STOCK_IN');
-  if (cm2 !== null) ok(cm2 === ed && await qtyOf(A, other) === 0, 'L5 current behaviour: create_movement with a ref used by edit_item returns the ITEM_EDIT and saves nothing');
+  const ed5 = (await one(A, `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Edit via ref', 1, 2, 'why', null, $2) as id`, [other, ref5])).id;
+  const edErr = await errorOf(() => one(A, `select public.create_movement('STOCK_IN', null, null, '', $1::jsonb, $2) as id`, [JSON.stringify([{ item_id: other, quantity: 4 }]), ref5]));
+  ok(edErr !== null && edErr.includes(REUSED), `L5 / F-04: a ref used by edit_item does not swallow a STOCK_IN -> "${edErr}"`);
+  const ed2Err = await errorOf(() => one(A, `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Other edit', 1, 2, 'why', null, $2) as id`, [other, ref4]));
+  ok(ed2Err !== null && ed2Err.includes(REUSED), `L5 / F-04: a ref used by a supplier delivery does not swallow an item edit -> "${ed2Err}"`);
+  const rcvErr = await errorOf(() => one(A, `select public.receive_from_supplier('IDEM-OTHER', 'red', '', 1, 2, 7, null, null, $1) as r`, [ref5]));
+  ok(rcvErr !== null && rcvErr.includes(REUSED), `L5 / F-04: a ref used by edit_item does not swallow a delivery -> "${rcvErr}"`);
+  ok(await qtyOf(A, other) === 0 && (await one(A, `select description from public.items where id = $1`, [other])).description === 'Edit via ref' && await countRows('movements') === afterS1 + 1,
+    'L5 / F-04: none of the refused calls moved stock, changed the item or saved a movement');
+  // create_movement then edit_item (the direction not covered above), and one create_movement type then another
+  const ref8 = 'cccccccc-0000-0000-0000-000000000008';
+  const t8 = (await one(A, `select public.create_movement('TRANSFER_OUT', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: it, quantity: 1 }]), ref8])).id;
+  const before8 = { movs: await countRows('movements'), it: await qtyOf(A, it), other: await qtyOf(A, other) };
+  const refused = async (name, sql, params) => {
+    const err = await errorOf(() => one(A, sql, params));
+    ok(err !== null && err.includes(REUSED), `L5 / F-04: ${name} -> "${err}"`);
+  };
+  await refused('a ref used by create_movement does not swallow an item edit', `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Third edit', 1, 2, 'why', null, $2) as id`, [other, ref8]);
+  await refused('a ref used by a TRANSFER_OUT does not swallow a RECEIVE_BACK (same function, other type)', `select public.create_movement('RECEIVE_BACK', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: other, quantity: 4 }]), ref8]);
+  await refused('a ref used by create_movement with no type at all is refused', `select public.create_movement(null, null, null, '', $1::jsonb, $2) as id`, [JSON.stringify([{ item_id: other, quantity: 4 }]), ref8]);
+  // rows saved before 0008 have made_by null: the type still tells different entries apart, and resends still work
+  await db.exec(`update public.movements set made_by = null where client_ref in ('${ref4}', '${ref5}', '${ref8}')`);
+  await refused('a delivery saved before 0008: its ref does not swallow a RECEIVE_BACK', `select public.create_movement('RECEIVE_BACK', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: other, quantity: 4 }]), ref4]);
+  await refused('a delivery saved before 0008: its ref does not swallow an item edit', `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Fourth edit', 1, 2, 'why', null, $2) as id`, [other, ref4]);
+  await refused('an item edit saved before 0008: its ref does not swallow a delivery', `select public.receive_from_supplier('IDEM-OTHER', 'red', '', 1, 2, 7, null, null, $1) as r`, [ref5]);
+  const lDel = (await one(A, `select public.receive_from_supplier('IDEM-1', 'red', '', 5, 15, 3, null, null, $1) as r`, [ref4])).r;
+  const lMov = (await one(A, `select public.create_movement('TRANSFER_OUT', $1, null, '', $2::jsonb, $3) as id`, [shop.id, JSON.stringify([{ item_id: it, quantity: 1 }]), ref8])).id;
+  const lEd = (await one(A, `select public.edit_item($1, 'IDEM-OTHER', 'red', 'Edit via ref', 1, 2, 'why', null, $2) as id`, [other, ref5])).id;
+  ok(lDel.repeated === true && lDel.movement_id === s1.movement_id && lMov === t8 && lEd === ed5,
+    'R5 / F-04: resends of a delivery, a transfer and an item edit saved before 0008 still return the first save');
+  ok(await countRows('movements') === before8.movs && await qtyOf(A, it) === before8.it && await qtyOf(A, other) === before8.other && (await one(A, `select description from public.items where id = $1`, [other])).description === 'Edit via ref',
+    'R5 / F-04: ...and neither those resends nor the refusals above saved a movement, moved stock or changed the item');
+  // An overlapping resend can't run here (PGlite has one connection): check that a delivery holds a lock on its ref until it commits.
+  await db.exec(`begin; select set_config('request.jwt.claim.sub', '${A}', true); set local role authenticated; select public.receive_from_supplier('IDEM-LOCK', 'red', '', 1, 2, 1, null, null, 'cccccccc-0000-0000-0000-000000000009'); reset role;`);
+  const locks = (await db.query(`select count(*)::int as n from pg_locks where locktype = 'advisory' and objsubid = 1
+    and (classid::bigint << 32 | objid::bigint) = hashtextextended('${A}' || 'cccccccc-0000-0000-0000-000000000009', 0)`)).rows[0].n;
+  await db.exec('rollback;');
+  ok(locks === 1 && await countRows('items', `code = 'IDEM-LOCK'`) === 0, 'R5 / F-04: a delivery with a client_ref holds one advisory lock until it commits, so an overlapping resend waits for it');
 
   // supplier resend with a different qty: the reply must describe what was SAVED (DB side of lead L2)
   const ref6 = 'cccccccc-0000-0000-0000-000000000006';

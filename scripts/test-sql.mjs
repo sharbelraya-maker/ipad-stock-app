@@ -18,13 +18,13 @@ await db.exec(`
 `);
 
 // Migrations in order; each must be safe to run twice.
-for (const file of ['0001_init.sql', '0002_import_validation.sql', '0003_transfer_out_active_shop.sql', '0004_supplier_retry_reply.sql', '0005_create_movement_no_item_edit.sql', '0006_no_nan_prices.sql', '0007_movement_total_limit.sql']) {
+for (const file of ['0001_init.sql', '0002_import_validation.sql', '0003_transfer_out_active_shop.sql', '0004_supplier_retry_reply.sql', '0005_create_movement_no_item_edit.sql', '0006_no_nan_prices.sql', '0007_movement_total_limit.sql', '0008_client_ref_one_use.sql']) {
   const sql = readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8');
   await db.exec(sql);
   await db.exec(sql);
 }
 await db.exec(`grant usage on schema extensions to authenticated;`);
-console.log('Migrations 0001 to 0007 ran twice without errors.');
+console.log('Migrations 0001 to 0008 ran twice without errors.');
 
 // --- Items and opening stock -------------------------------------------------
 console.log('\nItems');

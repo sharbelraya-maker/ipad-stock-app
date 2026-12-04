@@ -178,7 +178,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1â€
 - Test: none yet that fails every time. See Flake watch in `docs/TESTING.md`.
 
 ### F-17: an error toast from the edit screen stays up on the Review screen after the problem is fixed
-- **Status: Fixed** on branch `fix/F-17-stale-review-toast` (see `docs/TROUBLESHOOTING.md`). The text below is the original report; the tests are now `tests/e2e/transfer.spec.ts` and `tests/e2e/adjust.spec.ts` "F-17: ..." (normal tests).
+- **Status: Fixed** on branch `fix/F-17-stale-review-toast` (see `docs/TROUBLESHOOTING.md`). The text below is the original report. Tests (normal tests): `tests/e2e/transfer.spec.ts` "F-17: once the line is fixed, Review opens without the old "Only 20 on hand" error toast", `tests/e2e/receive.spec.ts` "F-17: once the quantity is fixed, Review opens without the old "Enter a quantity" error toast", `tests/e2e/adjust.spec.ts` "F-17: once the count is entered, Review opens without the old "Enter the counted quantity" error toast", and `tests/e2e/transfer.spec.ts` "F-17: the "no longer exist" error raised as Review opens still shows on the Review screen" (the error that belongs on Review is not dismissed).
 - Severity: NIT (nothing wrong is saved; the Review screen itself shows the right numbers, but the red toast beside it says the opposite for a few seconds)
 - Found: hands-on walkthrough of `main` (a23fddb) on the demo, iPad portrait 768 x 1024, 2026-12-04.
 - Steps (Transfer out): pick a shop, add an item with 20 on hand, type 25, tap Review. The row turns red with "Only 20 on hand" and an error toast shows the same text. Change the quantity to 5 and tap Review at once.

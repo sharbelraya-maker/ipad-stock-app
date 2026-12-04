@@ -1,6 +1,7 @@
 // Transfer out: a shop is required, stock above what is on hand is blocked, stock drops after Confirm.
+import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { apiTransferOut, createItem, createShop, dbItemById, dbLines, dbMovement, dbMovementsOfShop, expectConsistent, uniq } from './helpers/db';
+import { apiTransferOut, createItem, createShop, dbItemById, dbLines, dbMovement, dbMovementsOfShop, expectConsistent, labelOf, today, uniq } from './helpers/db';
 import { addToList, choose, expect, qtyBox, test, toast } from './helpers/fixtures';
 
 async function openTransfer(page: Page) {
@@ -172,12 +173,42 @@ test.describe('Transfer out', () => {
     // qty 5, before 20, after 15
     await expect(page.getByRole('listitem').filter({ hasText: item.label })).toHaveText(new RegExp(`${item.label}\\s*5\\s*20\\s*15`));
     // Read once, without retrying: an error toast disappears by itself after 8 s, and a retrying
-    // toHaveCount(0) (10 s) would wait for that and pass on the bug.
+    // toHaveCount(0) (10 s) would wait for that and pass on the bug. Limit: this single read only
+    // catches the bug if less than 8 s pass between the first error toast and this line.
     expect(await toast(page, 'Only 20 on hand').count(), 'stale error toast on the Review screen').toBe(0);
     await expect(page.getByRole('button', { name: 'Confirm transfer' })).toBeEnabled();
 
     // nothing saved yet
     expect((await dbItemById(item.id)).qty_on_hand).toBe(20);
+    expect(await dbMovementsOfShop(shop.id)).toHaveLength(0);
+  });
+
+  test('F-17: the "no longer exist" error raised as Review opens still shows on the Review screen', async ({ page }) => {
+    const shop = await createShop();
+    const item = await createItem({ qty: 10 });
+    const real = await dbItemById(item.id);
+    const ghostCode = uniq();
+    const ghost = { ...real, id: randomUUID(), code: ghostCode, qty_on_hand: 5 }; // an item that is not in the database
+    // A saved Transfer out draft, as MovementEditor stores it (key `draft-TRANSFER_OUT`), with one real line and one
+    // line whose item was deleted since. The script runs on every page load; this test loads the page once.
+    const draft = { clientRef: randomUUID(), shopId: null, date: today(), note: '', lines: [{ item: real, qty: '3' }, { item: ghost, qty: '1' }] };
+    await page.addInitScript(([key, value]) => localStorage.setItem(key, value), ['draft-TRANSFER_OUT', JSON.stringify(draft)]);
+
+    await page.goto('/transfer/'); // not openTransfer: with lines restored, the item picker is not focused
+    await expect(page.getByRole('heading', { name: 'Transfer out', level: 1 })).toBeVisible();
+    await expect(qtyBox(page, item.label)).toHaveValue('3');
+    await expect(qtyBox(page, labelOf(ghostCode, ghost.color))).toHaveValue('1');
+    await choose(page, 'To shop', shop.name);
+    await review(page).click();
+
+    await expect(page.getByRole('heading', { name: 'Review: transfer out' })).toBeVisible();
+    await expect(toast(page, '1 item(s) no longer exist and were removed from the list.')).toBeVisible();
+    // qty 3, before 10, after 7; the missing item is gone from the list
+    await expect(page.getByRole('listitem').filter({ hasText: item.label })).toHaveText(new RegExp(`${item.label}\\s*3\\s*10\\s*7`));
+    await expect(page.getByRole('listitem').filter({ hasText: ghostCode })).toHaveCount(0);
+
+    // nothing saved yet
+    expect((await dbItemById(item.id)).qty_on_hand).toBe(10);
     expect(await dbMovementsOfShop(shop.id)).toHaveLength(0);
   });
 });

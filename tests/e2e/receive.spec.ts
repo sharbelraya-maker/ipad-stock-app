@@ -67,4 +67,31 @@ test.describe('Receive back', () => {
     expect((await dbItemById(item.id)).qty_on_hand).toBe(3);
     expect(await dbMovementsOfShop(shop.id)).toHaveLength(0);
   });
+
+  test('F-17: once the quantity is fixed, Review opens without the old "Enter a quantity" error toast', async ({ page }) => {
+    const shop = await createShop();
+    const item = await createItem({ qty: 4 });
+    await openReceive(page);
+    await addToList(page, item);
+    await choose(page, 'From shop', shop.name);
+    await qtyBox(page, item.label).fill('0');
+    await review(page).click();
+    await expect(toast(page, 'Enter a quantity')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Review/ })).toHaveCount(0);
+
+    await qtyBox(page, item.label).fill('3');
+    await review(page).click();
+    await expect(page.getByRole('heading', { name: 'Review: receive back' })).toBeVisible();
+    // qty 3, before 4, after 7
+    await expect(page.getByRole('listitem').filter({ hasText: item.label })).toHaveText(new RegExp(`${item.label}\\s*3\\s*4\\s*7`));
+    // Read once, without retrying: an error toast disappears by itself after 8 s, and a retrying
+    // toHaveCount(0) (10 s) would wait for that and pass on the bug. Limit: this single read only
+    // catches the bug if less than 8 s pass between the first error toast and this line.
+    expect(await toast(page, 'Enter a quantity').count(), 'stale error toast on the Review screen').toBe(0);
+    await expect(page.getByRole('button', { name: 'Confirm receive' })).toBeEnabled();
+
+    // nothing saved yet
+    expect((await dbItemById(item.id)).qty_on_hand).toBe(4);
+    expect(await dbMovementsOfShop(shop.id)).toHaveLength(0);
+  });
 });

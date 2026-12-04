@@ -126,7 +126,8 @@ test.describe('Adjust: Count', () => {
     // change -1, before 17, after 16
     await expect(page.getByRole('listitem').filter({ hasText: item.label })).toHaveText(new RegExp(`${item.label}\\s*-1\\s*17\\s*16`));
     // Read once, without retrying: an error toast disappears by itself after 8 s, and a retrying
-    // toHaveCount(0) (10 s) would wait for that and pass on the bug.
+    // toHaveCount(0) (10 s) would wait for that and pass on the bug. Limit: this single read only
+    // catches the bug if less than 8 s pass between the first error toast and this line.
     expect(await toast(page, 'Enter the counted quantity').count(), 'stale error toast on the Review screen').toBe(0);
 
     // nothing saved yet

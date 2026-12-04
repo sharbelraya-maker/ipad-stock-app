@@ -4,6 +4,15 @@ Fixed bugs and their root causes, newest first. Each entry is added by `/fix-bug
 
 Entry format: **finding ID: title** · symptom · root cause · fix · files touched · test name.
 
+## F-18: every shop switch in Settings was named only "Active" or "Inactive"
+*Fixed on branch `fix/F-18-shop-switch-names`, 2026-12-04.*
+
+- **Symptom:** in Settings, each shop's on/off switch had the accessible name "Active" (or "Inactive"), so a screen-reader user heard a list of identical "Active, switch, on" with no shop.
+- **Root cause:** `src/app/settings/page.tsx` passed `label={s.active ? 'Active' : 'Inactive'}` to `Toggle`, whose accessible name comes from that visible text, and `Toggle` had no way to set another name.
+- **Fix:** `Toggle` (`src/components/Common.tsx`) takes an optional `ariaLabel`, set as `aria-label` when given. Settings passes `` `${s.name}, active` `` / `` `${s.name}, inactive` ``. The visible text stays "Active" / "Inactive" and `aria-checked` still gives the state. The other `Toggle`s (History "Show voided", CSV import "Update their prices") pass no `ariaLabel` and keep their names.
+- **Files touched:** `src/components/Common.tsx`, `src/app/settings/page.tsx`, `tests/e2e/settings.spec.ts`, `docs/`.
+- **Test:** `tests/e2e/settings.spec.ts` "F-18: each shop switch is named after its own shop, so a screen reader can tell them apart" (two new shops; exactly one switch per shop name, each in its own row, neither named after the other shop, still named after the shop once turned off). Before: failed in both orientations (no switch named after the shop). After: passes. "add, rename and deactivate a shop; ..." asserted the old name "Inactive"; it now expects `<shop>, inactive` and checks that the visible text is still "Inactive".
+
 ## F-09: round2 rounded 1.005 to 1.00, the database to 1.01
 *Fixed on branch `fix/F-09-round2`, 2026-12-02.*
 

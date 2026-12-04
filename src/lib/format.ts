@@ -54,8 +54,11 @@ export function parseQty(v: unknown): number {
   return Number.isFinite(n) && Math.trunc(n) <= MAX_QTY ? Math.trunc(n) : NaN;
 }
 
+/** Rounds to 2 decimals on the decimal string, as the database's numeric(12,2) does for prices >= 0 (1.005 -> 1.01; n * 100 gives 100.49999...). */
 export function round2(n: number): number {
-  return Math.round(n * 100) / 100;
+  if (!Number.isFinite(n) || Number.isInteger(n)) return n;
+  const [digits, exp = '0'] = String(n).split('e'); // String(1e-7) is "1e-7"
+  return Math.round(Number(`${digits}e${Number(exp) + 2}`)) / 100;
 }
 
 const FIELD_LABELS: Record<ChangeField, string> = {

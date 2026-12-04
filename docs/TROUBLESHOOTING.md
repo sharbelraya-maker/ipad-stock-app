@@ -4,6 +4,57 @@ Fixed bugs and their root causes, newest first. Each entry is added by `/fix-bug
 
 Entry format: **finding ID: title** · symptom · root cause · fix · files touched · test name.
 
+## F-09: round2 rounded 1.005 to 1.00, the database to 1.01
+*Fixed on branch `fix/F-09-round2`, 2026-12-02.*
+
+- **Symptom:** a price typed with a third decimal of 5 could be one cent lower than the database's own rounding: 1.005 was sent as 1.00, 1.255 as 1.25, 10.075 as 10.07.
+- **Root cause:** `round2` did `Math.round(n * 100) / 100`, and `1.005 * 100` is 100.49999999999999 in floats.
+- **Fix:** `round2` (`src/lib/format.ts`) moves the decimal point in the number's decimal string (`1.005` -> `"1.005e2"`), rounds that, and divides by 100. The exponent is split off first, because `"1e-7e2"` is not a number. NaN, Infinity and whole numbers are returned as they are: `prepareRows` compares `round2(cost) > MAX_PRICE`, so Infinity must stay Infinity for a huge price to be listed as too large, and 1e21 must not drift. Same signature; CSV import, Add item and Item details all get it.
+- **Not covered:** prices already saved one cent low are not corrected. A negative half (-1.005) still rounds up to -1.00 (the database gives -1.01); every screen refuses a negative price.
+- **Files touched:** `src/lib/format.ts`, `tests/unit/format.test.ts`, `tests/unit/csv.test.ts`, `docs/`.
+- **Test:** `tests/unit/format.test.ts` "R12 / F-09: ..." and "F-09: ...", `tests/unit/csv.test.ts` "R12 / F-09: ..." and "L1 / F-09: ...". Before: 5 failed (1.005, 1.255, 10.075, 1e21, the CSV price). After: all pass.
+
+## F-11: some tap targets were smaller than 48 px
+*Fixed on branch `fix/F-11-tap-targets`, 2026-12-02.*
+
+- **Symptom:** "Clear search" on the stock list (42.5 x 42.5), the "Filter options" box in a long dropdown (44 high), the Adjust "Count (quantity)" / "Item details" toggle (44 high) and every shop's "Rename" in Settings (40 high) were under the 48 px the README promises.
+- **Root cause:** each had its own smaller height: `h-10 w-10`, `min-h-[44px]` twice, and `.btn-sm` (40 px).
+- **Fix:** 48 px on those four only. Clear search is `h-12 w-12` (51 px, the html font is 17 px) at `right-1`, with the input's right padding raised from `!pr-12` to `!pr-14` so text stops before it. Rename gets `!min-h-[48px]`; the shared `.btn-sm` is unchanged. `Segmented` is also used in the CSV import preview, so that toggle is 48 px too.
+- **Not covered (outside the finding, unchanged):** the `btn-sm` Retry buttons (`src/app/history/page.tsx:121`, `src/app/page.tsx:208`), the offline banner button (`src/components/AppShell.tsx:132`), the 40 px button at `src/app/history/page.tsx:98`, the 44 px saved-item link (`src/app/add/page.tsx:238`), the toast "Dismiss" button (`src/components/Feedback.tsx:70`, about 26 px), the item link on an item-edit movement (`src/app/movement/page.tsx:83`), and `Select` size `sm` (44 px, unused). Sizes read from the code. No tap-target check opens these states.
+- **Files touched:** `src/app/page.tsx`, `src/app/settings/page.tsx`, `src/components/Common.tsx`, `src/components/Select.tsx`, `tests/e2e/ux.spec.ts`, `docs/`.
+- **Test:** `tests/e2e/ux.spec.ts` "UX: interactive elements are at least 48x48 px". Before: 12 failures (6 screens x portrait and landscape). After: 30 of 30 pass (15 screens). The shop-list screen now creates more than 10 shops and waits for the filter box: the box only shows with more than 10 options, so on a fresh database the check could pass without measuring it.
+
+## F-04: a client_ref used by one function swallowed a different call in another
+*Fixed on branch `fix/F-04-client-ref-reuse` (lead L5), 2026-12-02.*
+
+- **Symptom:** a ref used by `create_movement` made `receive_from_supplier` return "repeated" with an unrelated movement and save nothing, and the same in the other directions. Only a risk if the client reuses a ref; the app makes a fresh one per form.
+- **Root cause:** each function looks up `client_ref` alone and treats any match as its own resend.
+- **Fix:** new migration `0008_client_ref_one_use.sql`: a new column `movements.made_by` records which function saved the entry, and a match from another function (or another type) raises "This entry was already used for a different save. Start a new entry and try again." (22023). The type alone is not enough, because a plain STOCK_IN and a supplier delivery share it. A row from before 0008 has `made_by` null and is checked by type only. A resend of the same function still returns the first save, including with corrected values (rule 5, F-02). `receive_from_supplier` now also takes an advisory lock on the ref, so a resend that overlaps the first save waits and gets the "repeated" answer; without the lock the new check would have refused it (found by the reviewer; checked by the lock being held, because PGlite has one connection and cannot run two calls at once).
+- **Not covered:** a resend for a different item in the same function is still answered with the first save, as before (F-02 relies on it when the code was corrected).
+- **Files touched:** `supabase/migrations/0008_client_ref_one_use.sql` (new), `scripts/test-sql.mjs`, `scripts/demo-server.mjs`, `tests/sql/idempotency.mjs`, `README.md`, `docs/`.
+- **Test:** `npm run test:sql`, `tests/sql/idempotency.mjs` "L5 / F-04: ...". Before: the 6 refusals written first FAIL (the calls returned without error). After: all 12 pass.
+- **Live database:** run `0008_client_ref_one_use.sql` once in the SQL Editor (not done from here). It adds one empty column. A backup made after it restores only into a database that has it.
+
+## F-12: a movement adding up past 2,147,483,647 pieces failed with raw text
+*Fixed on branch `fix/F-12-movement-total`, 2026-12-02.*
+
+- **Symptom:** a CSV batch or movement whose lines are each valid but add up past 2,147,483,647 pieces failed with `integer out of range` (since F-10 the app showed "A number is too large. Check the quantities and prices and try again."). Nothing was saved.
+- **Root cause:** the running total in `create_movement` and `movements.total_qty` are 32-bit integers, and so is the merged quantity when the same item is listed twice.
+- **Fix:** new migration `0007_movement_total_limit.sql`: the running total is a `bigint`, and the merged quantity and the total are checked, with "The total of this movement is too large (the most is 2,147,483,647 pieces)." (22023). The column type is unchanged. One item's own stock going past the limit still gives the older "A number is too large" message.
+- **Files touched:** `supabase/migrations/0007_movement_total_limit.sql` (new), `scripts/test-sql.mjs`, `scripts/demo-server.mjs`, `tests/sql/import.mjs`, `README.md`, `docs/`.
+- **Test:** `npm run test:sql`, `tests/sql/import.mjs` "F-12: ..." and "R4 / F-12: ...". Before: raw `integer out of range`. After: the message above.
+- **Live database:** run `0007_movement_total_limit.sql` once in the SQL Editor (not done from here).
+
+## F-13: a price of `NaN` was stored
+*Fixed on branch `fix/F-13-nan-prices`, 2026-12-02.*
+
+- **Symptom:** `create_item`, `receive_from_supplier` and `edit_item` accepted `'NaN'` as a cost or selling price from a direct API call. Not reachable from the app's screens.
+- **Root cause:** `'NaN'::numeric` is valid in Postgres, and NaN counts as larger than every number, so neither `< 0` in the functions nor `>= 0` on the table catches it.
+- **Fix:** new migration `0006_no_nan_prices.sql`: the three functions raise "Prices must be numbers." (22023). `import_items` already refused it (0002).
+- **Files touched:** `supabase/migrations/0006_no_nan_prices.sql` (new), `scripts/test-sql.mjs`, `scripts/demo-server.mjs`, `tests/sql/rules.mjs`, `README.md`, `docs/`.
+- **Test:** `npm run test:sql`, `tests/sql/rules.mjs` "R12 / F-13: ..." and "R4 / F-13: ...". The finding had no test; these were added first and failed (the calls were accepted).
+- **Live database:** run `0006_no_nan_prices.sql` once in the SQL Editor (not done from here). It does not correct NaN prices that may already be saved.
+
 ## F-06: create_movement accepted type ITEM_EDIT and moved stock
 *Fixed on branch `fix/F-06-item-edit-type`, 2026-12-02.*
 
@@ -63,5 +114,5 @@ Entry format: **finding ID: title** · symptom · root cause · fix · files tou
 - **Side effect to know:** `parseQty` is also used by Add item, so a quantity above 2,147,483,647 there now fails the form check ("Enter how many arrived (1 or more)") instead of reaching the database. The text is not exact for that case; a clearer message is a small follow-up if you want it.
 - **Left as is (0002):** only direct API calls can see these differences from `0001` — a number with a tab/newline around it, an exponent like `1e-50` and `5.` are not read the same as before. The app sends none of them.
 - **Live database:** run `0002_import_validation.sql` once in the Supabase SQL Editor (safe to run again, changes no table or stock). Until then the app still works but a bad CSV row shows the generic "A value is not allowed..." / "A number is too large..." sentence instead of naming the row.
-- **Not fixed, found on the way:** F-12 (a movement whose lines add up past 2,147,483,647 pieces overflows `movements.total_qty`), logged in `docs/TEST-FINDINGS.md`.
+- **Not fixed at the time, found on the way (fixed later, see F-12):** F-12 (a movement whose lines add up past 2,147,483,647 pieces overflows `movements.total_qty`), logged in `docs/TEST-FINDINGS.md`.
 

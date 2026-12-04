@@ -47,7 +47,7 @@ await db.exec(`
   grant execute on function auth.uid() to anon, authenticated, service_role;
   insert into auth.users values ('${DEMO_USER.id}', '${DEMO_USER.email}');
 `);
-for (const file of ['0001_init.sql', '0002_import_validation.sql', '0003_transfer_out_active_shop.sql', '0004_supplier_retry_reply.sql', '0005_create_movement_no_item_edit.sql']) await db.exec(readFileSync(new URL(`supabase/migrations/${file}`, ROOT), 'utf8'));
+for (const file of ['0001_init.sql', '0002_import_validation.sql', '0003_transfer_out_active_shop.sql', '0004_supplier_retry_reply.sql', '0005_create_movement_no_item_edit.sql', '0006_no_nan_prices.sql', '0007_movement_total_limit.sql', '0008_client_ref_one_use.sql']) await db.exec(readFileSync(new URL(`supabase/migrations/${file}`, ROOT), 'utf8'));
 await db.exec(`grant usage on schema extensions to authenticated, service_role;
   grant all on all tables in schema public to service_role;
   grant all on all sequences in schema public to service_role;

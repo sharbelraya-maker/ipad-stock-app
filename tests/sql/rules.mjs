@@ -81,6 +81,23 @@ export async function run() {
   const rr = await one(A, `select cost_price, selling_price from public.items where id = $1`, [rounded]);
   ok(rr.cost_price === '1.01' && rr.selling_price === '2.68', 'R12: prices are rounded as decimals (1.005 -> 1.01, 2.675 -> 2.68), not through floats');
 
+  // F-13: 'NaN' is a valid Postgres numeric and NaN >= 0 is true, so the price check constraint alone lets it through.
+  const nan = await mkItem(A, 'RULE-NAN', 'red', 4, 5, 9);
+  const nanMovs = await countRows('movements');
+  const nanCalls = {
+    'create_item (cost)': `select public.create_item('RULE-NAN-NEW', 'red', '', 'NaN', 9, 1)`,
+    'create_item (selling)': `select public.create_item('RULE-NAN-NEW', 'red', '', 5, 'NaN', 1)`,
+    'receive_from_supplier (cost)': `select public.receive_from_supplier('RULE-NAN', 'red', '', 'NaN', 9, 2)`,
+    'receive_from_supplier (selling, new item)': `select public.receive_from_supplier('RULE-NAN-NEW', 'red', '', 5, 'NaN', 2)`,
+    'edit_item (cost)': `select public.edit_item('${nan}', 'RULE-NAN', 'red', '', 'NaN', 9, 'why')`,
+    'edit_item (selling)': `select public.edit_item('${nan}', 'RULE-NAN', 'red', '', 5, 'NaN', 'why')`,
+  };
+  for (const [name, sql] of Object.entries(nanCalls)) await expectError(() => as(A, sql), 'Prices must be numbers.', `R12 / F-13: ${name} refuses a NaN price`);
+  const nanRow = await one(A, `select qty_on_hand, cost_price, selling_price from public.items where id = $1`, [nan]);
+  ok(nanRow.qty_on_hand === 4 && nanRow.cost_price === '5.00' && nanRow.selling_price === '9.00' && await countRows('items', `code = 'RULE-NAN-NEW'`) === 0 && await countRows('movements') === nanMovs,
+    'R4 / F-13: the refused NaN prices changed no stock or price and saved no item or movement');
+  ok(await countRows('items', `cost_price = 'NaN' or selling_price = 'NaN'`) === 0, 'R12 / F-13: no item holds a NaN price');
+
   // R2/R3/R4: a deterministic random walk over all movement types and voids
   let seed = 12345;
   const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };

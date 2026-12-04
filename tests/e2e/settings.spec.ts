@@ -69,6 +69,7 @@ test.describe('Settings: shops', () => {
     await openSettings(page);
     await shopRow(page, renamed).getByRole('switch').click();
     await expect(toast(page, `${renamed} is active`)).toBeVisible();
+    await expect(shopRow(page, renamed).getByRole('switch')).toHaveAccessibleName(`${renamed}, active`); // F-18: the name follows the state back
     expect((await dbShop(renamed))?.active).toBe(true);
     await page.goto('/transfer/');
     await page.getByRole('combobox', { name: 'To shop' }).click();

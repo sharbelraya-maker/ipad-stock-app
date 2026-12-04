@@ -114,7 +114,11 @@ export function Segmented<T extends string>({
   );
 }
 
-/** On/off switch. `ariaLabel` replaces the visible label as the accessible name (e.g. to say which row it controls). */
+/**
+ * On/off switch. When given, `ariaLabel` replaces the whole accessible name: neither the visible
+ * `label` nor the `hint` is read any more, so put everything a screen reader needs in it
+ * (e.g. which row the switch controls).
+ */
 export function Toggle({
   checked, onChange, label, hint, ariaLabel,
 }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; ariaLabel?: string }) {

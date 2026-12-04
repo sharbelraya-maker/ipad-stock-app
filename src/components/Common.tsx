@@ -114,12 +114,16 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
+/** On/off switch. `ariaLabel` replaces the visible label as the accessible name (e.g. to say which row it controls). */
+export function Toggle({
+  checked, onChange, label, hint, ariaLabel,
+}: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; ariaLabel?: string }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={ariaLabel}
       onClick={() => onChange(!checked)}
       className="flex min-h-[52px] w-full items-center justify-between gap-4 text-left"
     >

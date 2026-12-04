@@ -1,6 +1,6 @@
 # Test findings
 
-Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-04, F-06, F-07, F-08, F-09, F-10, F-11, F-12, F-13); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
+Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-04, F-06, F-07, F-08, F-09, F-10, F-11, F-12, F-13, F-17); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
 
 ## Summary by severity
 
@@ -9,7 +9,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 | CRITICAL | none |
 | MAJOR | none open. F-02 (L2) is **Fixed** (branch `fix/F-02-supplier-retry-reply`, migration `0004_supplier_retry_reply.sql`) |
 | MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · ~~F-09 `round2(1.005)` ≠ DB rounding~~ **Fixed** · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · ~~F-11 tap targets under 48 px~~ **Fixed** · ~~F-12 a movement over 2,147,483,647 pieces overflows `total_qty`~~ **Fixed** · ~~F-13 `NaN` prices are stored~~ **Fixed** · F-14 a movement worth over 999,999,999,999.99 overflows `total_cost` / `total_selling` · F-15 (candidate) Add item: typed text or a tap on Save is sometimes lost · F-16 (candidate) stock list: search text typed right after the page opens is sometimes wiped |
-| NIT | ~~F-04 (L5) `client_ref` reused across functions~~ **Fixed** · ~~F-07 `npm audit` high in dev-only `sharp`~~ **Fixed** |
+| NIT | ~~F-04 (L5) `client_ref` reused across functions~~ **Fixed** · ~~F-07 `npm audit` high in dev-only `sharp`~~ **Fixed** · ~~F-17 an error toast from the edit screen stays up on Review after the problem is fixed~~ **Fixed** · F-18 Settings: every shop's switch is named only "Active" / "Inactive", not the shop |
 
 ## Leads
 
@@ -177,8 +177,29 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 - Suggested next step: reproduce with a test that types before the effect runs, then decide.
 - Test: none yet that fails every time. See Flake watch in `docs/TESTING.md`.
 
+### F-17: an error toast from the edit screen stays up on the Review screen after the problem is fixed
+- **Status: Fixed** on branch `fix/F-17-stale-review-toast` (see `docs/TROUBLESHOOTING.md`). The text below is the original report. Tests (normal tests): `tests/e2e/transfer.spec.ts` "F-17: once the line is fixed, Review opens without the old "Only 20 on hand" error toast", `tests/e2e/receive.spec.ts` "F-17: once the quantity is fixed, Review opens without the old "Enter a quantity" error toast", `tests/e2e/adjust.spec.ts` "F-17: once the count is entered, Review opens without the old "Enter the counted quantity" error toast", and `tests/e2e/transfer.spec.ts` "F-17: the "no longer exist" error raised as Review opens still shows on the Review screen" (the error that belongs on Review is not dismissed).
+- Severity: NIT (nothing wrong is saved; the Review screen itself shows the right numbers, but the red toast beside it says the opposite for a few seconds)
+- Found: hands-on walkthrough of `main` (a23fddb) on the demo, iPad portrait 768 x 1024, 2026-12-04.
+- Steps (Transfer out): pick a shop, add an item with 20 on hand, type 25, tap Review. The row turns red with "Only 20 on hand" and an error toast shows the same text. Change the quantity to 5 and tap Review at once.
+- Expected: the Review screen opens with no error, since the movement is now valid.
+- Actual: the Review screen (20 → 15, Confirm transfer enabled) opens with the red toast "Only 20 on hand" still at the bottom. Same on Adjust: tap Review with an empty count ("Enter the counted quantity"), type 16, tap Review: the review of -1 opens under the old "Enter the counted quantity" toast. It goes away by itself after 8 s or when dismissed.
+- Cause: error toasts stay up for 8 s (`src/components/Feedback.tsx:37`, `kind === 'error' ? 8000 : 3500`), and `MovementEditor` moves to the Review step (`src/components/MovementEditor.tsx:173`, `setStep('review')`) without clearing the toasts raised by the earlier failed Review tap (`:159`). Every screen built on MovementEditor is affected (Transfer out, Receive back, Adjust count).
+- Suggested fix: clear (or replace) the editor's error toasts when the Review step opens, e.g. a `toast.dismissErrors()` in `Feedback.tsx` called before `setStep('review')`.
+- Test: none yet. A Playwright check would trigger the error, fix the line, open Review and assert no error toast (`role="status"` with the error text) is visible.
+
+### F-18: in Settings, every shop's Active switch is named only "Active" or "Inactive"
+- Severity: NIT (accessibility only: the switches work and the shop name is next to each one on screen)
+- Found: hands-on walkthrough of `main` (a23fddb), 2026-12-04, reading the accessibility tree of Settings.
+- Steps: open Settings with several shops and read the switches with VoiceOver (or any accessibility tree).
+- Expected: each switch says which shop it turns on or off, e.g. "Test Shop Mall, active".
+- Actual: every switch has the accessible name "Active" (or "Inactive"), taken from its visible text, so a screen-reader user hears a list of identical "Active, switch, on" with no shop. The T5 accessible-name check passes because the name is not empty; it does not check that names are distinct.
+- Cause: `src/app/settings/page.tsx:118` passes `label={s.active ? 'Active' : 'Inactive'}` to `Toggle` (`src/components/Common.tsx:117`), which has no way to set an `aria-label`.
+- Suggested fix: give `Toggle` an optional `ariaLabel` and pass `` `${s.name}, active` `` from Settings (the visible text can stay "Active").
+- Test: none yet. A `ux.spec.ts` check could assert that the switches in the Settings shop list have distinct accessible names that contain the shop name.
+
 ## Checked and fine (no finding)
-- UX (T5), no finding on any of the 15 screen states (every route plus the item sheet, the open shop and Type lists, the item picker results and screens with lines): qty and price inputs have inputmode numeric or decimal; no horizontal scroll in portrait; no native `<select>`; every button, link and input has an accessible name; dark mode loads with no console errors and a darker background than light mode. The checks are proven by a self-test that injects a bad element for each check.
+- UX (T5), no finding on any of the 15 screen states (every route plus the item sheet, the open shop and Type lists, the item picker results and screens with lines): qty and price inputs have inputmode numeric or decimal; no horizontal scroll in portrait; no native `<select>`; every button, link and input has an accessible name (not always a distinct one, see F-18); dark mode loads with no console errors and a darker background than light mode. The checks are proven by a self-test that injects a bad element for each check.
 - Voids of STOCK_IN, RECEIVE_BACK, TRANSFER_OUT and ADJUSTMENT (both directions) restore stock and leave integrity clean; a void after a price change keeps the snapshot prices.
 - `import_items`: blank or null prices import as 0.00; a negative qty becomes 0; `skip` with `p_update_prices` updates prices and not stock; duplicates in one batch merge.
 - `edit_item` repeated with the same ref logs once. Backup log rules, RLS, column grants (`shops.owner_id`) and `restore_finish` (service role only) hold.

@@ -4,8 +4,9 @@
 //    functions the app calls (create_item, create_movement, void_movement, ...).
 import { randomBytes, randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
+import { BASE_URL } from './env';
 
-export const BASE_URL = 'http://localhost:8787';
+export { BASE_URL }; // http://localhost:<E2E_PORT>, the same server as playwright.config.ts
 export const DEMO_EMAIL = 'demo@example.com';
 export const DEMO_PASSWORD = 'demo-password';
 const SERVICE_KEY = 'demo-service-key';

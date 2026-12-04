@@ -154,4 +154,30 @@ test.describe('Transfer out', () => {
     await expectConsistent(a.id);
     await expectConsistent(b.id);
   });
+
+  test('F-17: once the line is fixed, Review opens without the old "Only 20 on hand" error toast', async ({ page }) => {
+    const shop = await createShop();
+    const item = await createItem({ qty: 20 });
+    await openTransfer(page);
+    await addToList(page, item);
+    await choose(page, 'To shop', shop.name);
+    await qtyBox(page, item.label).fill('25');
+    await review(page).click();
+    await expect(toast(page, 'Only 20 on hand')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Review/ })).toHaveCount(0);
+
+    await qtyBox(page, item.label).fill('5');
+    await review(page).click();
+    await expect(page.getByRole('heading', { name: 'Review: transfer out' })).toBeVisible();
+    // qty 5, before 20, after 15
+    await expect(page.getByRole('listitem').filter({ hasText: item.label })).toHaveText(new RegExp(`${item.label}\\s*5\\s*20\\s*15`));
+    // Read once, without retrying: an error toast disappears by itself after 8 s, and a retrying
+    // toHaveCount(0) (10 s) would wait for that and pass on the bug.
+    expect(await toast(page, 'Only 20 on hand').count(), 'stale error toast on the Review screen').toBe(0);
+    await expect(page.getByRole('button', { name: 'Confirm transfer' })).toBeEnabled();
+
+    // nothing saved yet
+    expect((await dbItemById(item.id)).qty_on_hand).toBe(20);
+    expect(await dbMovementsOfShop(shop.id)).toHaveLength(0);
+  });
 });

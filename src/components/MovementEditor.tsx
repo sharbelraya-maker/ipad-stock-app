@@ -169,6 +169,8 @@ export function MovementEditor({ type, tabs }: { type: EditorType; tabs?: React.
         ...d,
         lines: d.lines.filter((l) => byId.has(l.item.id)).map((l) => ({ ...l, item: byId.get(l.item.id)! })),
       }));
+      // Errors raised by earlier Review taps on the edit screen no longer apply (F-17).
+      toast.dismissErrors();
       if (missing.length) toast.error(`${missing.length} item(s) no longer exist and were removed from the list.`);
       setStep('review');
       window.scrollTo({ top: 0 });

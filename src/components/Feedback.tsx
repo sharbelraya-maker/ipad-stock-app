@@ -11,6 +11,8 @@ interface ToastApi {
   success: (m: string) => void;
   error: (m: string) => void;
   info: (m: string) => void;
+  /** Removes every error toast on screen (success and info toasts stay). */
+  dismissErrors: () => void;
 }
 
 const ToastCtx = createContext<ToastApi | null>(null);
@@ -41,6 +43,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     success: (m) => push('success', m),
     error: (m) => push('error', m),
     info: (m) => push('info', m),
+    dismissErrors: () => setToasts((t) => t.filter((x) => x.kind !== 'error')),
   }).current;
 
   const [dialog, setDialog] = useState<(ConfirmOptions & { resolve: (r: ConfirmResult) => void }) | null>(null);

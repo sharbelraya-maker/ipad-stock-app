@@ -4,6 +4,15 @@ Fixed bugs and their root causes, newest first. Each entry is added by `/fix-bug
 
 Entry format: **finding ID: title** · symptom · root cause · fix · files touched · test name.
 
+## F-17: an error toast from the edit screen stayed up on the Review screen
+*Fixed on branch `fix/F-17-stale-review-toast`, 2026-12-04.*
+
+- **Symptom:** on Transfer out, Receive back and Adjust count, tapping Review with a bad line ("Only 20 on hand", "Enter the counted quantity", ...) raised a red toast. After fixing the line and tapping Review again, the Review screen opened with the right numbers but the old red toast still at the bottom, for up to 8 s.
+- **Root cause:** error toasts stay up for 8 s (`src/components/Feedback.tsx`, `kind === 'error' ? 8000 : 3500`), and `goReview` in `MovementEditor` switched to the Review step without clearing the toasts raised by the earlier failed tap.
+- **Fix:** the toast API gets `dismissErrors()`, which removes every error toast on screen (success and info toasts stay). `goReview` calls it right before `setStep('review')`, after the fresh stock has loaded and before the "item(s) no longer exist" error, so that one, which is about the Review itself, still shows. A failed refresh (network error) still leaves the user on the edit screen with its own error toast. No other screen calls `dismissErrors`.
+- **Files touched:** `src/components/Feedback.tsx`, `src/components/MovementEditor.tsx`, `tests/e2e/transfer.spec.ts`, `tests/e2e/adjust.spec.ts`, `docs/`.
+- **Test:** `tests/e2e/transfer.spec.ts` "F-17: once the line is fixed, Review opens without the old "Only 20 on hand" error toast" and `tests/e2e/adjust.spec.ts` "F-17: once the count is entered, Review opens without the old "Enter the counted quantity" error toast". They read the toast count once, without retrying, because a retrying `toHaveCount(0)` (10 s) would outwait the 8 s toast and pass on the bug. Before: 4 failed (2 tests x portrait and landscape, "Expected: 0, Received: 1"). After: 4 of 4 pass; full E2E 349 passed, 15 skipped (portrait-only checks).
+
 ## F-09: round2 rounded 1.005 to 1.00, the database to 1.01
 *Fixed on branch `fix/F-09-round2`, 2026-12-02.*
 

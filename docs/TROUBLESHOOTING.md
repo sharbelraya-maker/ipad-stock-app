@@ -4,6 +4,15 @@ Fixed bugs and their root causes, newest first. Each entry is added by `/fix-bug
 
 Entry format: **finding ID: title** · symptom · root cause · fix · files touched · test name.
 
+## F-19: every shop Rename button in Settings was named only "Rename"
+*Fixed on branch `fix/F-19-rename-button-names`, 2026-12-04.*
+
+- **Symptom:** in Settings, each shop's Rename button had the accessible name "Rename", so a screen-reader user heard a list of identical "Rename, button" with no shop. Same kind of problem as F-18.
+- **Root cause:** the button in `src/app/settings/page.tsx` holds only the edit icon and the text "Rename", and had no `aria-label`.
+- **Fix:** the button gets `` aria-label={`Rename ${s.name}`} ``. The visible text stays "Rename". Tests that find it inside the shop row by `{ name: 'Rename' }` still match (substring match).
+- **Files touched:** `src/app/settings/page.tsx`, `tests/e2e/settings.spec.ts`, `docs/`.
+- **Test:** `tests/e2e/settings.spec.ts` "F-19: each shop Rename button is named after its own shop, so a screen reader can tell them apart" (two new shops; exactly one button named "Rename <shop>" per shop, in its own row, visible text still "Rename"; the named button renames that shop and not the other, checked in the database, and the new name follows). Before: failed in both orientations (no button named "Rename <shop>"). After: passes.
+
 ## F-18: every shop switch in Settings was named only "Active" or "Inactive"
 *Fixed on branch `fix/F-18-shop-switch-names`, 2026-12-04.*
 

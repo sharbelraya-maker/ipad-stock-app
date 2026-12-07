@@ -107,4 +107,5 @@ SQL: `created` in the F-02 check "resend for an existing item says created false
 | `fix/F-04-client-ref-reuse` | 341 passed, 0 failed, 2 known (F-05, F-14) | 164 passed, 1 expected fail | 357 passed (incl. 12 expected F-11 failures), 15 skipped, 0 failed (third run; see Flake watch) | ok |
 | `fix/F-11-tap-targets` | 341 passed, 0 failed, 2 known (F-05, F-14) | 164 passed, 1 expected fail | 345 passed (no expected failures left; 180 tests x 2 = 360 runs), 15 skipped, 0 failed (second run; see Flake watch) | ok |
 | `fix/F-09-round2` | 341 passed, 0 failed, 2 known (F-05, F-14) | 175 passed, no expected fail left | 345 passed (180 tests x 2 = 360 runs), 15 skipped, 0 failed (first run) | ok |
+| `fix/F-18-shop-switch-names` (2026-12-04) | 341 passed, 0 failed, 2 known (F-05, F-14) | 175 passed | 347 passed (181 tests x 2 = 362 runs; +1 F-18 test), 15 skipped, 0 failed (first run, 3.0m; demo server on port 8789) | ok |
 | `fix/F-17-stale-review-toast` (2026-12-04) | 341 passed, 0 failed, 2 known (F-05, F-14) | 175 passed | 353 passed (184 tests x 2 = 368 runs; 4 new F-17 tests), 15 skipped, 0 failed (first run) | ok |

@@ -1,4 +1,4 @@
--- 0004: a PIN that guards the Transfer out, Receive back and Add item screens.
+-- 0009: a PIN that guards the Transfer out, Receive back and Add item screens.
 --
 -- The PIN is a screen lock on top of the sign-in: it stops someone who picks up the
 -- signed-in iPad from moving stock. It does not change any stock rule.

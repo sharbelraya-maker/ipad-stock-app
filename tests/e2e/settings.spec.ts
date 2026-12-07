@@ -48,7 +48,8 @@ test.describe('Settings: shops', () => {
     await openSettings(page);
     await shopRow(page, renamed).getByRole('switch').click();
     await expect(toast(page, `${renamed} deactivated`)).toBeVisible();
-    await expect(shopRow(page, renamed).getByRole('switch')).toHaveAccessibleName('Inactive');
+    await expect(shopRow(page, renamed).getByRole('switch')).toHaveAccessibleName(`${renamed}, inactive`); // F-18
+    await expect(shopRow(page, renamed).getByRole('switch')).toContainText('Inactive');
     expect((await dbShop(renamed))?.active).toBe(false);
 
     // not offered any more, but the other active shop still is
@@ -68,10 +69,39 @@ test.describe('Settings: shops', () => {
     await openSettings(page);
     await shopRow(page, renamed).getByRole('switch').click();
     await expect(toast(page, `${renamed} is active`)).toBeVisible();
+    await expect(shopRow(page, renamed).getByRole('switch')).toHaveAccessibleName(`${renamed}, active`); // F-18: the name follows the state back
     expect((await dbShop(renamed))?.active).toBe(true);
     await page.goto('/transfer/');
     await page.getByRole('combobox', { name: 'To shop' }).click();
     await expect(page.getByRole('option', { name: renamed })).toBeVisible();
+  });
+
+  test('F-18: each shop switch is named after its own shop, so a screen reader can tell them apart', async ({ page }) => {
+    const a = await createShop();
+    const b = await createShop();
+    await openSettings(page);
+    await expect(shopRow(page, a.name)).toBeVisible();
+    await expect(shopRow(page, b.name)).toBeVisible();
+
+    const switchA = shopRow(page, a.name).getByRole('switch');
+    const switchB = shopRow(page, b.name).getByRole('switch');
+    // exactly one switch on the page carries each shop's name, and it is the one in that shop's row
+    await expect(page.getByRole('switch', { name: new RegExp(a.name) })).toHaveCount(1);
+    await expect(page.getByRole('switch', { name: new RegExp(b.name) })).toHaveCount(1);
+    await expect(switchA).toHaveAccessibleName(new RegExp(a.name));
+    await expect(switchB).toHaveAccessibleName(new RegExp(b.name));
+    // the two names differ: neither switch is named after the other shop
+    await expect(switchA).not.toHaveAccessibleName(new RegExp(b.name));
+    await expect(switchB).not.toHaveAccessibleName(new RegExp(a.name));
+    // the on/off state is still conveyed by aria-checked
+    await expect(switchA).toHaveAttribute('aria-checked', 'true');
+
+    // after turning shop A off, its switch still names shop A
+    await switchA.click();
+    await expect(toast(page, `${a.name} deactivated`)).toBeVisible();
+    await expect(switchA).toHaveAttribute('aria-checked', 'false');
+    await expect(switchA).toHaveAccessibleName(new RegExp(a.name));
+    expect((await dbShop(a.name))?.active).toBe(false);
   });
 
   test('a shop with movements keeps them when renamed and when deactivated', async ({ page }) => {

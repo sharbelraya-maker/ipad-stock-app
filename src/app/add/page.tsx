@@ -116,10 +116,19 @@ function AddItemInner() {
         code: f.code.trim(), color: f.color.trim(), description: f.description.trim(),
         cost_price: round2(cost), selling_price: round2(selling), qty, note: f.note.trim(), date, clientRef: clientRef.current,
       });
-      // Use the item's saved name (e.g. "001 - test" even if typed as "TEST").
-      const label = itemLabel(!r.created && existing ? existing : { code: f.code.trim(), color: f.color.trim() });
-      toast.success(r.created ? `New item ${label}: ${num(qty)} pcs in stock` : `Added ${num(qty)} pcs to ${label} (now ${num(r.qty_after)})`);
-      setRecent((list) => [{ id: r.item_id, label, qty, after: r.qty_after }, ...list].slice(0, 12));
+      // A resend (lost answer, then Save again) returns the FIRST save: show its item, quantity and stock, not the form's.
+      // Otherwise use the item's saved name (e.g. "001 - test" even if typed as "TEST") and the form's quantity.
+      const saved = r.repeated ? (r.quantity ?? qty) : qty;
+      const label = itemLabel(
+        r.repeated && r.item_code ? { code: r.item_code, color: r.item_color ?? '' }
+          : !r.created && existing ? existing : { code: f.code.trim(), color: f.color.trim() },
+      );
+      toast.success(
+        r.repeated
+          ? `Already saved: ${num(saved)} pcs for ${label} (now ${num(r.qty_after)})`
+          : r.created ? `New item ${label}: ${num(saved)} pcs in stock` : `Added ${num(saved)} pcs to ${label} (now ${num(r.qty_after)})`,
+      );
+      setRecent((list) => [{ id: r.item_id, label, qty: saved, after: r.qty_after }, ...list].slice(0, 12));
       clientRef.current = newId();
       setTouched(false);
       setExisting(null);

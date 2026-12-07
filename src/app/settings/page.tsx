@@ -113,11 +113,11 @@ function ShopsCard() {
                 <>
                   <Icon name="store" size={22} className={s.active ? 'text-accent' : 'text-muted'} />
                   <span className={`flex-1 truncate text-[1.05rem] font-semibold ${s.active ? '' : 'text-muted line-through'}`}>{s.name}</span>
-                  <button className="btn btn-ghost btn-sm" onClick={() => setEditing({ id: s.id, name: s.name })}>
+                  <button className="btn btn-ghost btn-sm !min-h-[48px]" onClick={() => setEditing({ id: s.id, name: s.name })}>
                     <Icon name="edit" size={16} /> Rename
                   </button>
                   <div className="w-36">
-                    <Toggle checked={s.active} onChange={(v) => setActive(s, v)} label={s.active ? 'Active' : 'Inactive'} />
+                    <Toggle checked={s.active} onChange={(v) => setActive(s, v)} label={s.active ? 'Active' : 'Inactive'} ariaLabel={`${s.name}, ${s.active ? 'active' : 'inactive'}`} />
                   </div>
                 </>
               )}

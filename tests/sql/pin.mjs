@@ -1,4 +1,4 @@
-// Screen PIN (migration 0004): hashed storage, wrong-try lock, lock mode, owner scoping.
+// Screen PIN (migration 0009): hashed storage, wrong-try lock, lock mode, owner scoping.
 import { db, USER_A as A, USER_B as B, ok, expectError, as, one } from './harness.mjs';
 
 const verify = async (user, pin) => (await one(user, `select public.verify_pin($1) as r`, [pin])).r;

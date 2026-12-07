@@ -332,30 +332,22 @@ test.describe('L2: Add item, retry after a lost response (F-02)', () => {
     return { code, label, itemId: item!.id };
   }
 
-  test('L2 current behaviour: the retry shows the NEW quantity (9) in the toast and the "Saved just now" list while the database holds 4', async ({ page }) => {
+  // F-02 / L2: what the screen reports matches what was saved (4), and the owner is told the first save already went through.
+  test('L2: after a retry the screen shows the stock that was really saved', async ({ page }) => {
     const { label, itemId } = await lostThenRetry(page);
-    // What the user is told
-    await expect(page.getByRole('status').filter({ hasText: /pcs/ })).toContainText(`Added 9 pcs to ${label} (now 9)`);
-    await expect(page.getByRole('link', { name: new RegExp(`${label}.*\\+9.*now 9`) })).toBeVisible();
-    // What is true
-    expect((await dbItemById(itemId)).qty_on_hand).toBe(4);
+    // What the user is told: the first save (4), not the corrected form value (9)
+    await expect(page.getByRole('status').filter({ hasText: /pcs/ })).toContainText(`Already saved: 4 pcs for ${label} (now 4)`);
+    await expect(page.getByRole('status').filter({ hasText: /pcs/ })).not.toContainText('9 pcs');
+    await expect(page.getByRole('link', { name: new RegExp(`${label}.*\\+4.*now 4`) })).toBeVisible();
+    await expect(page.getByRole('link', { name: new RegExp(`${label}.*(\\+9|now 9)`) })).toHaveCount(0);
+    // What is true: one movement, 4 pieces, consistent, and the item screen agrees
+    expect((await dbItemById(itemId)).qty_on_hand, 'database').toBe(4);
     const lines = await dbLines(itemId);
     expect(lines, 'the retry saved nothing (rule 5)').toHaveLength(1);
     expect([lines[0].quantity, lines[0].qty_before, lines[0].qty_after]).toEqual([4, 0, 4]);
     await expectConsistent(itemId);
     await page.goto(`/item/?id=${itemId}`);
     await expect(page.getByText('On hand', { exact: true }).locator('xpath=following-sibling::div[1]')).toHaveText('4');
-  });
-
-  // F-02 / L2: expected behaviour is that what the screen reports matches what was saved (4), or that the owner is told
-  // the first save already went through. Marked as a known failure until the app is fixed.
-  test('L2: after a retry the screen shows the stock that was really saved', async ({ page }) => {
-    test.fail(true, 'F-02 (L2): the repeated reply says qty_after = qty_before + the new qty, so the toast and the list show 9 while 4 is in stock');
-    const { label, itemId } = await lostThenRetry(page);
-    expect((await dbItemById(itemId)).qty_on_hand, 'database').toBe(4);
-    expect(await dbLines(itemId), 'movement count').toHaveLength(1);
-    await expect(page.getByRole('status').filter({ hasText: /pcs/ })).not.toContainText('9 pcs');
-    await expect(page.getByRole('link', { name: new RegExp(`${label}.*now 4`) })).toBeVisible();
   });
 });
 

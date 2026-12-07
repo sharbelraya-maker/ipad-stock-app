@@ -68,13 +68,28 @@ describe('round2', () => {
   });
 
   // Rule 12 and the SQL checks ("prices are rounded as decimals") round half up: 1.005 -> 1.01.
-  // The client rounds binary floats, so 1.005 (stored as 1.00499999...) gives 1.00. F-09.
-  it.fails('R12 / F-09: round2(1.005) = 1.01 like the database', () => {
+  // Rounding the binary float gave 1.00, because 1.005 * 100 is 100.49999... F-09.
+  it('R12 / F-09: round2(1.005) = 1.01 like the database', () => {
     expect(round2(1.005)).toBe(1.01);
   });
-  it('current behaviour: round2(1.005) = 1, while round2(2.675) = 2.68 (2.675 * 100 is exactly 267.5 in floats)', () => {
-    expect(round2(1.005)).toBe(1);
-    expect(round2(2.675)).toBe(2.68);
+  it.each([
+    [2.675, 2.68],
+    [8.345, 8.35],
+    [0.615, 0.62],
+    [1.255, 1.26],
+    [10.075, 10.08],
+    [9999999999.99, 9999999999.99],
+    [0, 0],
+  ])('R12 / F-09: round2(%j) = %j like the database', (input, expected) => {
+    expect(round2(input)).toBe(expected);
+  });
+  it('F-09: numbers JavaScript writes with an exponent: 1e-7 gives 0, 1e21 is unchanged', () => {
+    expect(round2(1e-7)).toBe(0);
+    expect(round2(1e21)).toBe(1e21);
+  });
+  it('F-09: NaN and Infinity are returned as is', () => {
+    expect(round2(NaN)).toBeNaN();
+    expect(round2(Infinity)).toBe(Infinity);
   });
 });
 

@@ -153,7 +153,7 @@ export function Select({
             {showSearch && (
               <div className="border-b border-line p-2">
                 <input
-                  className="field !min-h-[44px]"
+                  className="field !min-h-[48px]"
                   placeholder="Type to filter…"
                   value={filter}
                   onChange={(e) => setFilter(e.target.value)}

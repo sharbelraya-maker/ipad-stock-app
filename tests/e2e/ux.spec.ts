@@ -227,10 +227,22 @@ const COLLECT = `(() => {
     return '';
   };
   const els = [...document.querySelectorAll(INTERACTIVE)].filter((el) => !el.closest('[aria-hidden=true]') && !el.closest('[inert]'));
-  const out = { tap: [], names: [], inputmode: [], selects: [], hscroll: null };
+  const out = { tap: [], names: [], inputmode: [], selects: [], rowNames: [], hscroll: null };
+  // Controls inside a list or table row, grouped by accessible name (F-18, F-19: every shop's switch was "Active",
+  // every Rename button "Rename"). Controls outside rows (nav links, page buttons) may share a name on purpose.
+  const ROW = 'li, [role=listitem], tr, [role=row]';
+  const clean = (t) => (t || '').trim().replace(/\\s+/g, ' ');
+  const inRows = new Map();
   for (const el of els) {
     const r = tapBox(el);
     if (!r) continue;
+    const row = el.closest(ROW);
+    const rowName = row ? clean(nameOf(el)) : '';
+    if (rowName) {
+      const k = rowName.toLowerCase();
+      if (!inRows.has(k)) inRows.set(k, { name: rowName, hits: [] });
+      inRows.get(k).hits.push({ el, row });
+    }
     if (r.width < ${MIN_TAP - TOLERANCE} || r.height < ${MIN_TAP - TOLERANCE}) {
       out.tap.push(desc(el) + ' "' + text(el) + '" ' + Math.round(r.width * 10) / 10 + 'x' + Math.round(r.height * 10) / 10);
     }
@@ -244,6 +256,12 @@ const COLLECT = `(() => {
         out.inputmode.push(desc(el) + ' "' + nameOf(el) + '" inputmode=' + mode + ' type=' + el.type);
       }
     }
+  }
+  for (const { name, hits } of inRows.values()) {
+    const rows = new Set(hits.map((h) => h.row));
+    if (rows.size < 2) continue;
+    const shown = hits.slice(0, 3).map((h) => desc(h.el) + ' in row "' + clean(h.row.innerText).slice(0, 40) + '"');
+    out.rowNames.push('"' + name + '" names ' + hits.length + ' controls in ' + rows.size + ' different rows: ' + shown.join('; ') + (hits.length > 3 ? '; ...' : ''));
   }
   for (const s of document.querySelectorAll('select')) out.selects.push(desc(s) + ' "' + text(s) + '"');
   const se = document.scrollingElement;
@@ -264,6 +282,7 @@ interface Collected {
   names: string[];
   inputmode: string[];
   selects: string[];
+  rowNames: string[];
   hscroll: string | null;
 }
 
@@ -284,6 +303,7 @@ const CHECKS: Check[] = [
   { key: 'hscroll', title: 'no horizontal scroll in portrait', run: (_p, c) => (c.hscroll ? [c.hscroll] : []), portraitOnly: true },
   { key: 'select', title: 'no native <select> (all dropdowns are custom)', run: (_p, c) => c.selects },
   { key: 'names', title: 'buttons, links and inputs have an accessible name', run: (_p, c) => c.names },
+  { key: 'rowNames', title: 'controls repeated in list rows have distinct accessible names', run: (_p, c) => c.rowNames },
 ];
 
 test('UX self-test: the collectors do flag a bad page (so a clean result means something)', async ({ page }) => {
@@ -294,7 +314,13 @@ test('UX self-test: the collectors do flag a bad page (so a clean result means s
     d.id = 'ux-selftest';
     d.innerHTML =
       '<select><option>x</option></select><button id="ux-small" style="width:30px;height:30px">tiny</button><button style="width:60px;height:60px"></button>' +
-      '<input aria-label="Quantity" type="text" style="width:60px;height:60px"><div style="width:3000px;height:5px"></div>';
+      '<input aria-label="Quantity" type="text" style="width:60px;height:60px"><div style="width:3000px;height:5px"></div>' +
+      // rowNames: two "Delete" buttons in two rows are flagged. Not flagged: two "Help" buttons outside rows,
+      // distinct names across rows, and a link and a button with the same name in one row.
+      '<ul><li>Shop A <button style="width:60px;height:60px">Delete</button></li><li>Shop B <button style="width:60px;height:60px">Delete</button></li></ul>' +
+      '<button style="width:60px;height:60px">Help</button><button style="width:60px;height:60px">Help</button>' +
+      '<ul><li><a href="#a" style="display:block;width:60px;height:60px">Edit Shop A</a><button style="width:60px;height:60px">Edit Shop A</button></li>' +
+      '<li><a href="#b" style="display:block;width:60px;height:60px">Edit Shop B</a></li></ul>';
     document.body.appendChild(d);
   });
   const c = await collect(page);
@@ -303,6 +329,8 @@ test('UX self-test: the collectors do flag a bad page (so a clean result means s
   expect(c.names.length).toBeGreaterThanOrEqual(1);
   expect(c.inputmode.length).toBe(1);
   expect(c.hscroll).not.toBeNull();
+  expect(c.rowNames, 'only the two "Delete" buttons in two rows are flagged').toHaveLength(1);
+  expect(c.rowNames[0]).toContain('"Delete" names 2 controls in 2 different rows');
 });
 
 for (const screen of SCREENS) {

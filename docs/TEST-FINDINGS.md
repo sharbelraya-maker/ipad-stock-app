@@ -1,6 +1,6 @@
 # Test findings
 
-Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-04, F-06, F-07, F-08, F-09, F-10, F-11, F-12, F-13, F-18); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
+Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1–T5 in `docs/TEST-HANDOFF.md`). **Fixed findings are marked Fixed with their branch (F-01, F-02, F-03, F-04, F-06, F-07, F-08, F-09, F-10, F-11, F-12, F-13, F-17, F-18); everything else is still open.** Each open finding has a test marked as known: `KNOWN F-xx` in `npm run test:sql`, `it.fails` in Vitest, `test.fail` in Playwright. These don't fail the suite and flip to an "unexpected pass" once the app is corrected. Severity: CRITICAL, MAJOR, MINOR, NIT. Fix only finding IDs the owner has approved, with `/fix-bug <ID>`.
 
 ## Summary by severity
 
@@ -9,7 +9,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 | CRITICAL | none |
 | MAJOR | none open. F-02 (L2) is **Fixed** (branch `fix/F-02-supplier-retry-reply`, migration `0004_supplier_retry_reply.sql`) |
 | MINOR | ~~F-01 (L1/L6) raw Postgres errors from `import_items`~~ **Fixed** · ~~F-03 (L3) transfers to a deactivated shop accepted~~ **Fixed** · F-05 (L4) any date accepted (owner decision) · ~~F-06 `create_movement` accepts ITEM_EDIT~~ **Fixed** · ~~F-08 (L1) CSV sends quantities/prices the DB can't hold~~ **Fixed** · ~~F-09 `round2(1.005)` ≠ DB rounding~~ **Fixed** · ~~F-10 (L6) `toAppError` shows raw Postgres text~~ **Fixed** · ~~F-11 tap targets under 48 px~~ **Fixed** · ~~F-12 a movement over 2,147,483,647 pieces overflows `total_qty`~~ **Fixed** · ~~F-13 `NaN` prices are stored~~ **Fixed** · F-14 a movement worth over 999,999,999,999.99 overflows `total_cost` / `total_selling` · F-15 (candidate) Add item: typed text or a tap on Save is sometimes lost · F-16 (candidate) stock list: search text typed right after the page opens is sometimes wiped |
-| NIT | ~~F-04 (L5) `client_ref` reused across functions~~ **Fixed** · ~~F-07 `npm audit` high in dev-only `sharp`~~ **Fixed** · F-17 an error toast from the edit screen stays up on Review after the problem is fixed · ~~F-18 Settings: every shop's switch is named only "Active" / "Inactive", not the shop~~ **Fixed** · F-19 Settings: every shop's Rename button is named only "Rename", not the shop |
+| NIT | ~~F-04 (L5) `client_ref` reused across functions~~ **Fixed** · ~~F-07 `npm audit` high in dev-only `sharp`~~ **Fixed** · ~~F-17 an error toast from the edit screen stays up on Review after the problem is fixed~~ **Fixed** · ~~F-18 Settings: every shop's switch is named only "Active" / "Inactive", not the shop~~ **Fixed** · F-19 Settings: every shop's Rename button is named only "Rename", not the shop |
 
 ## Leads
 
@@ -178,6 +178,7 @@ Found by the test pass of 2026-11-30 / 12-01 (branch `test/coverage`, tasks T1�
 - Test: none yet that fails every time. See Flake watch in `docs/TESTING.md`.
 
 ### F-17: an error toast from the edit screen stays up on the Review screen after the problem is fixed
+- **Status: Fixed** on branch `fix/F-17-stale-review-toast` (see `docs/TROUBLESHOOTING.md`). The text below is the original report. Tests (normal tests): `tests/e2e/transfer.spec.ts` "F-17: once the line is fixed, Review opens without the old "Only 20 on hand" error toast", `tests/e2e/receive.spec.ts` "F-17: once the quantity is fixed, Review opens without the old "Enter a quantity" error toast", `tests/e2e/adjust.spec.ts` "F-17: once the count is entered, Review opens without the old "Enter the counted quantity" error toast", and `tests/e2e/transfer.spec.ts` "F-17: the "no longer exist" error raised as Review opens still shows on the Review screen" (the error that belongs on Review is not dismissed).
 - Severity: NIT (nothing wrong is saved; the Review screen itself shows the right numbers, but the red toast beside it says the opposite for a few seconds)
 - Found: hands-on walkthrough of `main` (a23fddb) on the demo, iPad portrait 768 x 1024, 2026-12-04.
 - Steps (Transfer out): pick a shop, add an item with 20 on hand, type 25, tap Review. The row turns red with "Only 20 on hand" and an error toast shows the same text. Change the quantity to 5 and tap Review at once.

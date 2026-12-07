@@ -111,6 +111,30 @@ test.describe('Adjust: Count', () => {
     await expectConsistent(changed.id);
   });
 
+  test('F-17: once the count is entered, Review opens without the old "Enter the counted quantity" error toast', async ({ page }) => {
+    const item = await createItem({ qty: 17 });
+    await openCount(page);
+    await addToList(page, item);
+    await page.getByLabel('Reason').fill('Stock count');
+    await review(page).click(); // the count is still empty
+    await expect(toast(page, 'Enter the counted quantity')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Review/ })).toHaveCount(0);
+
+    await counted(page, item.label).fill('16');
+    await review(page).click();
+    await expect(page.getByRole('heading', { name: 'Review: adjust' })).toBeVisible();
+    // change -1, before 17, after 16
+    await expect(page.getByRole('listitem').filter({ hasText: item.label })).toHaveText(new RegExp(`${item.label}\\s*-1\\s*17\\s*16`));
+    // Read once, without retrying: an error toast disappears by itself after 8 s, and a retrying
+    // toHaveCount(0) (10 s) would wait for that and pass on the bug. Limit: this single read only
+    // catches the bug if less than 8 s pass between the first error toast and this line.
+    expect(await toast(page, 'Enter the counted quantity').count(), 'stale error toast on the Review screen').toBe(0);
+
+    // nothing saved yet
+    expect((await dbItemById(item.id)).qty_on_hand).toBe(17);
+    expect(await dbLines(item.id)).toHaveLength(1); // only the opening stock-in
+  });
+
   test('counting 0 sets the stock to 0 (never below)', async ({ page }) => {
     const item = await createItem({ qty: 3 });
     await openCount(page);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { getPinSettings, verifyPin } from '@/lib/api';
 import { PIN_MAX, PIN_MIN, pinRefusal, pinState, stillUnlocked, type PinSettings } from '@/lib/pin';
 import { Icon } from './Icon';
@@ -106,19 +106,25 @@ export function PinGate({ screen, children }: { screen: string; children: ReactN
     return <div className="flex justify-center p-10 text-muted"><Spinner size={26} /></div>;
   }
 
-  if (unlocked) return <>{children}</>;
+  // The children stay in the same wrapper whether locked or not, so a screen that locks
+  // while open keeps what was typed (hidden, not unmounted).
   return (
     <>
-      <PinPad
-        screen={screen}
-        onUnlock={() => {
-          pinState.unlock();
-          setUnlocked(true);
-          setEverUnlocked(true);
-        }}
-      />
-      {/* Keep an open entry while locked: hidden, not unmounted. */}
-      {everUnlocked && <div hidden aria-hidden="true">{children}</div>}
+      {!unlocked && (
+        <PinPad
+          screen={screen}
+          onUnlock={() => {
+            pinState.unlock();
+            setUnlocked(true);
+            setEverUnlocked(true);
+          }}
+        />
+      )}
+      {everUnlocked && (
+        <div className={unlocked ? 'contents' : 'hidden'} aria-hidden={!unlocked || undefined}>
+          {children}
+        </div>
+      )}
     </>
   );
 }
@@ -126,9 +132,15 @@ export function PinGate({ screen, children }: { screen: string; children: ReactN
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back'] as const;
 
 function PinPad({ screen, onUnlock }: { screen: string; onUnlock: () => void }) {
-  const [pin, setPin] = useState('');
+  const [pin, setPinState] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // The latest digits, so a fast Enter on a hardware keyboard never submits a stale PIN.
+  const pinRef = useRef('');
+  const setPin = (next: string | ((p: string) => string)) => {
+    pinRef.current = typeof next === 'function' ? next(pinRef.current) : next;
+    setPinState(pinRef.current);
+  };
 
   const submit = useCallback(
     async (value: string) => {
@@ -167,19 +179,20 @@ function PinPad({ screen, onUnlock }: { screen: string; onUnlock: () => void }) 
   );
 
   // A hardware keyboard works too: digits, Backspace, Enter, Escape.
-  useEffect(() => {
+  // Layout effect: listening before the pad is drawn, so no key is lost.
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (/^[0-9]$/.test(e.key)) press(e.key);
       else if (e.key === 'Backspace') press('back');
       else if (e.key === 'Escape') press('clear');
-      else if (e.key === 'Enter') submit(pin);
+      else if (e.key === 'Enter') submit(pinRef.current);
       else return;
       e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [press, submit, pin]);
+  }, [press, submit]);
 
   const dots = Math.max(PIN_MIN, pin.length);
 

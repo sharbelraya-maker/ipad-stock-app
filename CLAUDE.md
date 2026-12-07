@@ -14,6 +14,7 @@ A single-user iPad stock app for a clothing business's main warehouse: supplier 
 - `shops`: destinations only; their own stock is not tracked
 - `movements` (header) + `movement_lines` (qty before/after, price snapshots). Types: STOCK_IN, TRANSFER_OUT, RECEIVE_BACK, ADJUSTMENT, ITEM_EDIT
 - `backup_log`: app and GitHub backups
+- `app_settings` (0004): per-owner screen PIN (bcrypt hash, no table grants; only `pin_settings`/`verify_pin`/`set_pin`/`set_pin_lock`) guarding Transfer out, Receive back and Add item (`PinGate`). TRANSFER_OUT prints an A4 note (`DeliveryNote`, selling prices only)
 
 ## Business rules that must never break
 1. Stock changes only through the SECURITY DEFINER functions (`create_movement`, `void_movement`, `receive_from_supplier`, `create_item`, `import_items`). The `authenticated` role can't insert, update or delete items or movements directly.

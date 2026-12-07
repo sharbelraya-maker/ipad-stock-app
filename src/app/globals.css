@@ -249,3 +249,43 @@ input[type="number"]::-webkit-outer-spin-button {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+/* ---------------- A4 transfer note (components/DeliveryNote.tsx) ----------------
+   Hidden on screen. When a page holding a note prints, only the note is on paper. */
+.print-root { display: none; }
+
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  html, body { background: #fff !important; color: #000 !important; font-size: 10pt; }
+  body:has(> .print-root) > *:not(.print-root) { display: none !important; }
+  body > .print-root { display: block !important; }
+}
+
+.dn { color: #000; font-family: var(--font-sans); font-size: 10pt; line-height: 1.35; }
+.dn h1 { font-size: 20pt; font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; margin: 0; }
+.dn-sub { color: #444; margin-top: 2pt; }
+.dn-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12pt; border-bottom: 2pt solid #000; padding-bottom: 8pt; }
+.dn-meta th { text-align: left; font-weight: 600; color: #444; padding: 1pt 10pt 1pt 0; }
+.dn-meta td { text-align: right; font-weight: 700; padding: 1pt 0; }
+.dn-void { margin-top: 8pt; border: 2pt solid #000; padding: 6pt 8pt; font-weight: 800; text-align: center; }
+.dn-parties { display: grid; grid-template-columns: 1fr 1fr; gap: 8pt 16pt; margin: 10pt 0; }
+.dn-parties > div { border: 1pt solid #999; border-radius: 4pt; padding: 6pt 8pt; }
+.dn-parties .dn-note { grid-column: span 2; }
+.dn-parties span { display: block; font-size: 8pt; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #444; }
+.dn-parties b { font-size: 12pt; }
+.dn-lines { width: 100%; border-collapse: collapse; }
+.dn-lines thead { display: table-header-group; }
+.dn-lines tfoot { display: table-row-group; }
+.dn-lines tr { break-inside: avoid; page-break-inside: avoid; }
+.dn-lines th { text-align: left; font-size: 8pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1.5pt solid #000; padding: 4pt 5pt; }
+.dn-lines td { border-bottom: 0.5pt solid #bbb; padding: 4pt 5pt; vertical-align: top; }
+.dn-lines tfoot td { border-top: 1.5pt solid #000; border-bottom: none; font-size: 11pt; padding-top: 6pt; }
+.dn-lines .r { text-align: right; white-space: nowrap; }
+.dn-lines .n { width: 1%; color: #555; text-align: right; }
+.dn-lines .b { font-weight: 700; }
+.dn-small { font-size: 8pt; color: #555; margin-top: 4pt; }
+.dn-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 24pt; margin-top: 24pt; break-inside: avoid; page-break-inside: avoid; }
+.dn-sign h2 { font-size: 10pt; font-weight: 800; text-transform: uppercase; margin-bottom: 4pt; }
+.dn-sign p { display: flex; align-items: flex-end; gap: 6pt; margin-top: 14pt; color: #444; }
+.dn-sign p span { flex: 1; border-bottom: 1pt solid #000; height: 12pt; }
+.dn-foot { margin-top: 16pt; text-align: center; }

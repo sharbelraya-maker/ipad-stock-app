@@ -10,6 +10,7 @@ import { MOVEMENT_LABELS } from '@/lib/types';
 import { TypeBadge } from '@/components/Common';
 import { Icon } from '@/components/Icon';
 import { Spinner, useConfirm, useToast } from '@/components/Feedback';
+import { DeliveryNote, printNote } from '@/components/DeliveryNote';
 
 function MovementInner() {
   const id = useSearchParams().get('id');
@@ -115,11 +116,19 @@ function MovementInner() {
           <p className="mt-1 text-muted">{formatDate(m.date)}{m.shops?.name ? ` · ${m.shops.name}` : ''}</p>
         </div>
         {!m.voided_at && (
-          <button className="btn btn-secondary text-danger" onClick={doVoid} disabled={voiding}>
-            {voiding ? <Spinner /> : <><Icon name="trash" size={18} /> Void movement</>}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {m.type === 'TRANSFER_OUT' && (
+              <button className="btn btn-secondary" onClick={() => printNote(m)}>
+                <Icon name="printer" size={20} /> Print A4
+              </button>
+            )}
+            <button className="btn btn-secondary text-danger" onClick={doVoid} disabled={voiding}>
+              {voiding ? <Spinner /> : <><Icon name="trash" size={18} /> Void movement</>}
+            </button>
+          </div>
         )}
       </header>
+      {m.type === 'TRANSFER_OUT' && !m.voided_at && <DeliveryNote m={m} />}
 
       {m.voided_at && (
         <div className="mb-4 rounded-2xl border border-danger/25 bg-danger-soft px-4 py-3 text-danger">

@@ -110,7 +110,8 @@ You'll create three free accounts. Your friend can create them with their email 
 3. Click **Run**. You should see "Success. No rows returned".
 4. Do the same with the next numbered file, `supabase/migrations/0002_import_validation.sql` (new query, paste all of it, **Run**). It only replaces the CSV import function so it explains a bad row in plain words; it changes no table and no stock, and is safe to run again. If you set the database up before this file existed, run it once now.
 5. Then `supabase/migrations/0003_transfer_out_active_shop.sql` the same way. It makes the database refuse a transfer out to a deactivated shop. Run the files in number order; running one twice is harmless, but if you ever run 0001 again, run 0003 again after it (0001 puts back the old transfer check).
-6. Check: left menu → **Table Editor** shows `items`, `shops`, `movements`, `movement_lines` and `backup_log`, each with an "RLS enabled" mark.
+6. Then `supabase/migrations/0004_screen_pin.sql` the same way. It adds the screen PIN (see "First use" below): a table `app_settings` that keeps the PIN only as a scrambled hash, and the functions that check it. It turns on the `pgcrypto` extension (already there on Supabase). It changes no stock, and is safe to run again. Until it has run, Transfer out, Receive back and Add item show an error instead of opening.
+7. Check: left menu → **Table Editor** shows `items`, `shops`, `movements`, `movement_lines`, `backup_log` and `app_settings`, each with an "RLS enabled" mark.
 
 ### Step 4 — Supabase: the login (one user only)
 
@@ -188,8 +189,13 @@ The login stays remembered. After an iPad reset, just sign in again: all data li
    - Quantities are booked as "Stock in" movements, so the history starts correctly.
 3. Run **Settings → Stock check**. It should say "All good".
 4. **Settings → Full backup** to keep a first copy.
+5. Optional: **Settings → Screen PIN** to ask for a PIN (4 to 8 digits) before **Transfer out**, **Receive back** and **Add item** open. Under "When to ask for the PIN" choose **Every time** (each visit, and when the app comes back from the background) or **After time without use** (stays unlocked across these screens until 1–60 minutes pass without a tap). Changing or removing the PIN, or changing when it is asked, needs the current PIN. Five wrong PINs in a row lock it for 5 minutes. If the screen locks while you are typing, the entry is kept.
+   - **Forgot the PIN?** Supabase → **SQL Editor** → run `update public.app_settings set pin_hash = null;` The screens open without a PIN again; set a new one in Settings.
+   - The PIN is a screen lock on the signed-in iPad, not a second password: the email and password are still what protect the data.
 
-Daily use: **Add item** for every supplier delivery (new items, or more pieces of an existing item, at the new price if it changed), **Transfer out** when sending to a shop, **Receive back** when a shop sends items back, **Adjust → Count** after a stock count, **Adjust → Item details** to fix a typo or change a price without a delivery. In History, supplier deliveries appear as "Stock in" and detail fixes as "Item edited".
+Daily use: **Add item** for every supplier delivery (new items, or more pieces of an existing item, at the new price if it changed), **Transfer out** when sending to a shop (then **Print A4** for the transfer note that travels with the goods), **Receive back** when a shop sends items back, **Adjust → Count** after a stock count, **Adjust → Item details** to fix a typo or change a price without a delivery. In History, supplier deliveries appear as "Stock in" and detail fixes as "Item edited".
+
+**A4 transfer note.** After **Confirm transfer**, tap **Print A4** (or later: History → the transfer → **Print A4**). The note shows the transfer number, date, the shop, the note, each item (code, color, description, quantity, selling price, value), the total pieces and total value, and lines to sign for "Sent by" and "Received by". Cost prices are never on it. On the iPad the print screen offers **Print** (AirPrint printer) or, via the share button, **Save to Files** as a PDF named after the transfer. A voided transfer has no Print button.
 
 ---
 
@@ -252,7 +258,7 @@ Use a **test** Supabase project (free accounts can have two), or do this **befor
 ## 8. Updating the app later
 
 - **Code changes:** push to GitHub (`main` branch). Netlify rebuilds and deploys automatically in 1–2 minutes. On the iPad, close and reopen the app to get the new version.
-- **Database changes:** add a new numbered file in `supabase/migrations/` (the next one after `0002_import_validation.sql` is `0003_….sql`) and run it once in the SQL Editor. Never edit or re-run old migrations on the live database without a backup.
+- **Database changes:** add a new numbered file in `supabase/migrations/` (the next one after `0004_screen_pin.sql` is `0005_….sql`) and run it once in the SQL Editor. Never edit or re-run old migrations on the live database without a backup.
 
 ---
 

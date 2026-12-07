@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getPinSettings, setPin, setPinLock } from '@/lib/api';
 import { IDLE_CHOICES, PIN_MAX, PIN_MIN, isValidPin, pinRefusal, pinState, type PinLockMode, type PinResult, type PinSettings } from '@/lib/pin';
-import { Segmented } from './Common';
 import { Icon } from './Icon';
 import { Spinner, useConfirm, useToast } from './Feedback';
 
@@ -127,19 +126,24 @@ export function PinSettingsCard() {
           <div className="mt-6 border-t border-line pt-5">
             <h3 className="font-bold">When to ask for the PIN</h3>
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              <Segmented<PinLockMode>
-                ariaLabel="When to ask for the PIN"
-                value={mode}
-                onChange={setMode}
-                options={[
-                  { value: 'every_time', label: 'Every time' },
-                  { value: 'idle', label: 'After time without use' },
-                ]}
-              />
+              <div role="radiogroup" aria-label="When to ask for the PIN" className="inline-flex rounded-2xl border border-line-strong bg-surface-2 p-1">
+                {([['every_time', 'Every time'], ['idle', 'After time without use']] as const).map(([v, label]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={mode === v}
+                    onClick={() => setMode(v)}
+                    className={`min-h-[52px] rounded-xl px-4 font-semibold transition-colors ${mode === v ? 'bg-surface text-ink shadow-card' : 'text-muted'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               {mode === 'idle' && (
                 <label className="flex items-center gap-2 font-semibold">
                   <select
-                    className="field !w-auto !min-h-[44px] py-0"
+                    className="field !w-auto"
                     value={minutes}
                     onChange={(e) => setMinutes(Number(e.target.value))}
                     aria-label="Minutes without use"
@@ -151,7 +155,7 @@ export function PinSettingsCard() {
                 </label>
               )}
               <button type="button" className="btn btn-secondary" onClick={saveLock} disabled={!!busy || !lockChanged}>
-                {busy === 'lock' ? <Spinner /> : 'Save'}
+                {busy === 'lock' ? <Spinner /> : 'Save when to ask'}
               </button>
             </div>
             <p className="mt-2 text-sm text-muted">

@@ -104,6 +104,35 @@ test.describe('Settings: shops', () => {
     expect((await dbShop(a.name))?.active).toBe(false);
   });
 
+  test('F-19: each shop Rename button is named after its own shop, so a screen reader can tell them apart', async ({ page }) => {
+    const a = await createShop();
+    const b = await createShop();
+    await openSettings(page);
+    await expect(shopRow(page, a.name)).toBeVisible();
+    await expect(shopRow(page, b.name)).toBeVisible();
+
+    const renameA = shopRow(page, a.name).getByRole('button', { name: 'Rename' });
+    const renameB = shopRow(page, b.name).getByRole('button', { name: 'Rename' });
+    // exactly one button on the page is "Rename <shop>" for each shop, and it is the one in that shop's row
+    await expect(page.getByRole('button', { name: `Rename ${a.name}`, exact: true })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: `Rename ${b.name}`, exact: true })).toHaveCount(1);
+    await expect(renameA).toHaveAccessibleName(`Rename ${a.name}`);
+    await expect(renameB).toHaveAccessibleName(`Rename ${b.name}`);
+    // the visible text is still just "Rename"
+    await expect(renameA).toHaveText('Rename');
+
+    // the named button opens the rename form for that shop, and the rename is saved to that shop
+    const renamed = `${a.name}-renamed`;
+    await page.getByRole('button', { name: `Rename ${a.name}`, exact: true }).click();
+    await expect(page.getByLabel('Shop name', { exact: true })).toHaveValue(a.name);
+    await page.getByLabel('Shop name', { exact: true }).fill(renamed);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(toast(page, 'Shop renamed')).toBeVisible();
+    await expect(shopRow(page, renamed).getByRole('button', { name: 'Rename' })).toHaveAccessibleName(`Rename ${renamed}`);
+    expect((await dbShop(renamed))?.id, 'shop A was renamed').toBe(a.id);
+    expect((await dbShop(b.name))?.id, 'shop B is untouched').toBe(b.id);
+  });
+
   test('a shop with movements keeps them when renamed and when deactivated', async ({ page }) => {
     const shop = await createShop();
     const renamed = `${shop.name}-new`;

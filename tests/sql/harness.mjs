@@ -2,8 +2,9 @@
 // and small helpers to act as a given user. Imported by scripts/test-sql.mjs and every tests/sql/*.mjs area file.
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 
-export const db = new PGlite({ extensions: { pg_trgm } });
+export const db = new PGlite({ extensions: { pg_trgm, pgcrypto } });
 export const USER_A = '11111111-1111-1111-1111-111111111111';
 export const USER_B = '22222222-2222-2222-2222-222222222222';
 

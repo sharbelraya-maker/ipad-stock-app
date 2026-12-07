@@ -2,11 +2,14 @@
 
 import { Suspense } from 'react';
 import { MovementEditor } from '@/components/MovementEditor';
+import { PinGate } from '@/components/PinGate';
 
 export default function TransferPage() {
   return (
-    <Suspense>
-      <MovementEditor type="TRANSFER_OUT" />
-    </Suspense>
+    <PinGate screen="Transfer out">
+      <Suspense>
+        <MovementEditor type="TRANSFER_OUT" />
+      </Suspense>
+    </PinGate>
   );
 }

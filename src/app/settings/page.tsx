@@ -12,6 +12,7 @@ import { useSession } from '@/components/AuthGate';
 import { PageHeader } from '@/components/AppShell';
 import { Toggle } from '@/components/Common';
 import { CsvImport } from '@/components/CsvImport';
+import { PinSettingsCard } from '@/components/PinSettingsCard';
 import { Icon } from '@/components/Icon';
 import { Spinner, useConfirm, useToast } from '@/components/Feedback';
 
@@ -21,6 +22,7 @@ export default function SettingsPage() {
       <PageHeader title="Settings" />
       <div className="space-y-5">
         <ShopsCard />
+        <PinSettingsCard />
         <BackupCard />
         <section className="card p-5 sm:p-6">
           <h2 className="text-xl font-bold">Import items from CSV</h2>

@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/AppShell';
 import { NumberField } from '@/components/Common';
 import { Icon } from '@/components/Icon';
 import { Spinner, useToast } from '@/components/Feedback';
+import { PinGate } from '@/components/PinGate';
 
 const EMPTY = { code: '', color: '', description: '', cost: '', selling: '', qty: '', note: '' };
 type Form = typeof EMPTY;
@@ -242,9 +243,11 @@ function AddItemInner() {
 
 export default function AddItemPage() {
   return (
-    <Suspense>
-      <AddItemInner />
-    </Suspense>
+    <PinGate screen="Add item">
+      <Suspense>
+        <AddItemInner />
+      </Suspense>
+    </PinGate>
   );
 }
 

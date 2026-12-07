@@ -115,7 +115,7 @@ function ShopsCard() {
                     <Icon name="edit" size={16} /> Rename
                   </button>
                   <div className="w-36">
-                    <Toggle checked={s.active} onChange={(v) => setActive(s, v)} label={s.active ? 'Active' : 'Inactive'} />
+                    <Toggle checked={s.active} onChange={(v) => setActive(s, v)} label={s.active ? 'Active' : 'Inactive'} ariaLabel={`${s.name}, ${s.active ? 'active' : 'inactive'}`} />
                   </div>
                 </>
               )}

@@ -11,6 +11,10 @@ const SCREENS = [
 ];
 
 test.describe('Screen PIN', () => {
+  // The app's service worker (sw.js) shares the demo server's origin; once it controls the
+  // page, page.route no longer sees the PIN calls and they reach the real demo user.
+  test.use({ serviceWorkers: 'block' });
+
   for (const s of SCREENS) {
     test(`${s.heading}: asks for the PIN, refuses a wrong one, opens with the right one`, async ({ page }) => {
       const m = await mockPin(page);

@@ -1,6 +1,6 @@
 'use client';
 
-import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react';
+import { forwardRef, useRef, type InputHTMLAttributes, type ReactNode } from 'react';
 import type { MovementType } from '@/lib/types';
 import { MOVEMENT_LABELS } from '@/lib/types';
 import { Icon } from './Icon';
@@ -37,9 +37,17 @@ export const NumberField = forwardRef<HTMLInputElement, InputHTMLAttributes<HTML
 
 /** Big +/- stepper around a quantity field. */
 export function QtyStepper({
-  value, onChange, min = 0, invalid, ariaLabel,
-}: { value: string; onChange: (v: string) => void; min?: number; invalid?: boolean; ariaLabel: string }) {
-  const n = parseInt(value || '0', 10) || 0;
+  value, onChange, min = 0, invalid, ariaLabel, emptyAs = 0, placeholder,
+}: {
+  value: string; onChange: (v: string) => void; min?: number; invalid?: boolean; ariaLabel: string;
+  /** What − / + count from when the field is empty (e.g. the stock on hand for a count). */
+  emptyAs?: number;
+  placeholder?: string;
+}) {
+  const n = value.trim() === '' ? emptyAs : parseInt(value, 10) || 0;
+  // Safari/WebKit clears a focus-time select() on the mouseup of the same tap, which leaves the
+  // cursor inside the number (typing 13 into "12" gives "1132"). Keep the selection for that tap.
+  const justFocused = useRef(false);
   return (
     <div className="flex items-center gap-1.5">
       <button
@@ -53,7 +61,10 @@ export function QtyStepper({
       <NumberField
         value={value}
         onChange={(e) => onChange(e.target.value.replace(/[^0-9]/g, ''))}
-        onFocus={(e) => e.target.select()}
+        onFocus={(e) => { justFocused.current = true; e.target.select(); }}
+        onMouseUp={(e) => { if (justFocused.current) e.preventDefault(); justFocused.current = false; }}
+        onBlur={() => { justFocused.current = false; }}
+        placeholder={placeholder}
         className="!min-h-[48px] !w-20 text-center text-lg font-semibold"
         aria-label={ariaLabel}
         aria-invalid={invalid || undefined}

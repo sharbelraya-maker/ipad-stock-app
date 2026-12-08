@@ -10,7 +10,7 @@ import type { EditorType, Item, MovementDetail, Shop } from '@/lib/types';
 import { PageHeader } from './AppShell';
 import { Select } from './Select';
 import { ItemPicker } from './ItemPicker';
-import { Empty, NumberField, QtyStepper } from './Common';
+import { Empty, QtyStepper } from './Common';
 import { Icon } from './Icon';
 import { Spinner, useConfirm, useToast } from './Feedback';
 import { DeliveryNote, printNote } from './DeliveryNote';
@@ -32,7 +32,7 @@ const COPY: Record<EditorType, { title: string; subtitle: string; confirm: strin
   TRANSFER_OUT: { title: 'Transfer out', subtitle: 'Send items from the main stock to a shop. Stock goes down.', confirm: 'Confirm transfer', done: 'Transfer saved', qtyLabel: 'Qty to send' },
   RECEIVE_BACK: { title: 'Receive back', subtitle: 'Items coming back from a shop. Stock goes up.', confirm: 'Confirm receive', done: 'Receive saved', qtyLabel: 'Qty received' },
   STOCK_IN: { title: 'Stock in', subtitle: 'New delivery into the main stock. Stock goes up.', confirm: 'Confirm stock in', done: 'Stock in saved', qtyLabel: 'Qty in' },
-  ADJUSTMENT: { title: 'Adjust', subtitle: 'Enter the counted quantity; the difference is applied.', confirm: 'Apply adjustment', done: 'Adjustment saved', qtyLabel: 'Counted' },
+  ADJUSTMENT: { title: 'Adjust', subtitle: 'Set what you counted with − / + or type it; the difference is applied.', confirm: 'Apply adjustment', done: 'Adjustment saved', qtyLabel: 'Counted' },
 };
 
 const blankDraft = (): Draft => ({ clientRef: newId(), shopId: null, date: todayISO(), note: '', lines: [] });
@@ -86,7 +86,8 @@ export function MovementEditor({ type, tabs }: { type: EditorType; tabs?: React.
           lines[i] = { ...lines[i], qty: String((parseInt(lines[i].qty || '0', 10) || 0) + 1) };
           return { ...d, lines };
         }
-        return { ...d, lines: [{ item: it, qty: isAdj ? '' : '1' }, ...d.lines] };
+        // A count starts at the stock on hand, so − / + fix small differences in one tap.
+        return { ...d, lines: [{ item: it, qty: isAdj ? String(it.qty_on_hand) : '1' }, ...d.lines] };
       });
       setFlashId(it.id);
       setTimeout(() => setFlashId((f) => (f === it.id ? null : f)), 900);
@@ -402,16 +403,27 @@ export function MovementEditor({ type, tabs }: { type: EditorType; tabs?: React.
                 <div className="flex items-center gap-3">
                   {isAdj ? (
                     <div className="flex items-center gap-3">
-                      <NumberField
+                      <QtyStepper
                         value={r.qty}
+                        onChange={(v) => setLine(r.item.id, v)}
+                        min={0}
+                        emptyAs={r.onHand}
                         placeholder={String(r.onHand)}
-                        onChange={(e) => setLine(r.item.id, e.target.value.replace(/[^0-9]/g, ''))}
-                        className="!min-h-[48px] !w-24 text-center text-lg font-semibold"
-                        aria-label={`Counted quantity for ${itemLabel(r.item)}`}
+                        invalid={touched && !!r.problem}
+                        ariaLabel={`Counted quantity for ${itemLabel(r.item)}`}
                       />
-                      <span className={`tabular w-20 text-right font-bold ${r.change > 0 ? 'text-in' : r.change < 0 ? 'text-out' : 'text-muted'}`}>
-                        {Number.isNaN(r.entered) ? '—' : r.change === 0 ? 'no change' : `${r.change > 0 ? '+' : ''}${num(r.change)}`}
-                      </span>
+                      <div className="tabular w-24 text-right leading-tight">
+                        {Number.isNaN(r.entered) ? (
+                          <span className="text-sm font-semibold text-muted">Type the count</span>
+                        ) : (
+                          <>
+                            <div className={`font-bold ${r.change > 0 ? 'text-in' : r.change < 0 ? 'text-out' : 'text-muted'}`}>
+                              {r.change === 0 ? 'no change' : `${r.change > 0 ? '+' : ''}${num(r.change)}`}
+                            </div>
+                            <div className="text-sm text-muted">{num(r.onHand)} → {num(r.after)}</div>
+                          </>
+                        )}
+                      </div>
                     </div>
                   ) : (
                     <QtyStepper value={r.qty} onChange={(v) => setLine(r.item.id, v)} min={1} invalid={!!r.problem} ariaLabel={`quantity for ${itemLabel(r.item)}`} />

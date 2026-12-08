@@ -9,7 +9,7 @@ A simple, fast stock app for one person who runs a main stock (warehouse) for a 
   - "Save & add another" keeps the code, prices and supplier so you can quickly enter several colors.
 - **Transfer out** to a shop and **Receive back** from a shop (choosing the shop is required): type a code, tap the right color, set the quantity, review, confirm. Transfer out blocks sending more than you have. Receive back is only for items coming back from your shops; supplier deliveries go through Add item.
 - **Adjust**, two tabs, each with a required reason:
-  - **Count (quantity):** enter the counted quantity; the app applies the difference.
+  - **Count (quantity):** each item starts at the stock on hand; tap − / + or type what you counted (tapping the number selects it, so typing replaces it). The line shows the difference and *before → after*, e.g. **+1** · 12 → 13; the app applies the difference.
   - **Item details:** fix an item's code, color, description or prices. The change is listed in History as "Item edited" with the old → new values (stock is not touched, and it can't be voided; to undo, make another edit).
 - **Item screen** (tap an item in the Stock list): view only, with its full history and buttons to Delivery, Transfer, Receive, Count and Edit details.
 - **History** of every movement, with filters. You can **void** a movement, which reverses its stock effect.

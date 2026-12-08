@@ -9,7 +9,7 @@ A simple, fast stock app for one person who runs a main stock (warehouse) for a 
   - "Save & add another" keeps the code, prices and supplier so you can quickly enter several colors.
 - **Transfer out** to a shop and **Receive back** from a shop (choosing the shop is required): type a code, tap the right color, set the quantity, review, confirm. Transfer out blocks sending more than you have. Receive back is only for items coming back from your shops; supplier deliveries go through Add item.
 - **Adjust**, two tabs, each with a required reason:
-  - **Count (quantity):** enter the counted quantity; the app applies the difference.
+  - **Count (quantity):** each item starts at the stock on hand; tap − / + or type what you counted (tapping the number selects it, so typing replaces it). The line shows the difference and *before → after*, e.g. **+1** · 12 → 13; the app applies the difference.
   - **Item details:** fix an item's code, color, description or prices. The change is listed in History as "Item edited" with the old → new values (stock is not touched, and it can't be voided; to undo, make another edit).
 - **Item screen** (tap an item in the Stock list): view only, with its full history and buttons to Delivery, Transfer, Receive, Count and Edit details.
 - **History** of every movement, with filters. You can **void** a movement, which reverses its stock effect.
@@ -115,7 +115,8 @@ You'll create three free accounts. Your friend can create them with their email 
 8. Then `supabase/migrations/0006_no_nan_prices.sql` the same way. It makes the database refuse a price that is not a number (`NaN`) from a direct API call. It changes no table and no stock, and is safe to run twice.
 9. Then `supabase/migrations/0007_movement_total_limit.sql` the same way. It makes the database explain in plain words when one movement or one CSV batch adds up to more than 2,147,483,647 pieces. It changes no table and no stock, and is safe to run twice.
 10. Then `supabase/migrations/0008_client_ref_one_use.sql` the same way. It makes the database refuse a save whose reference was already used for a different kind of entry, instead of reporting success. It adds one empty column (`made_by`) to `movements` and changes no stock. A backup made after it can only be restored into a database that has it. It is safe to run twice.
-11. Check: left menu → **Table Editor** shows `items`, `shops`, `movements`, `movement_lines` and `backup_log`, each with an "RLS enabled" mark.
+11. Then `supabase/migrations/0009_screen_pin.sql` the same way. It adds the screen PIN (see "First use" below): a table `app_settings` that keeps the PIN only as a scrambled hash, and the functions that check it. It turns on the `pgcrypto` extension (already there on Supabase). It changes no stock, and is safe to run again. Until it has run, Transfer out, Receive back and Add item show an error instead of opening.
+12. Check: left menu → **Table Editor** shows `items`, `shops`, `movements`, `movement_lines`, `backup_log` and `app_settings`, each with an "RLS enabled" mark.
 
 ### Step 4 — Supabase: the login (one user only)
 
@@ -193,8 +194,13 @@ The login stays remembered. After an iPad reset, just sign in again: all data li
    - Quantities are booked as "Stock in" movements, so the history starts correctly.
 3. Run **Settings → Stock check**. It should say "All good".
 4. **Settings → Full backup** to keep a first copy.
+5. Optional: **Settings → Screen PIN** to ask for a PIN (4 to 8 digits) before **Transfer out**, **Receive back** and **Add item** open. Under "When to ask for the PIN" choose **Every time** (each visit, and when the app comes back from the background) or **After time without use** (stays unlocked across these screens until 1–60 minutes pass without a tap). Changing or removing the PIN, or changing when it is asked, needs the current PIN. Five wrong PINs in a row lock it for 5 minutes. If the screen locks while you are typing, the entry is kept.
+   - **Forgot the PIN?** Supabase → **SQL Editor** → run `update public.app_settings set pin_hash = null;` The screens open without a PIN again; set a new one in Settings.
+   - The PIN is a screen lock on the signed-in iPad, not a second password: the email and password are still what protect the data.
 
-Daily use: **Add item** for every supplier delivery (new items, or more pieces of an existing item, at the new price if it changed), **Transfer out** when sending to a shop, **Receive back** when a shop sends items back, **Adjust → Count** after a stock count, **Adjust → Item details** to fix a typo or change a price without a delivery. In History, supplier deliveries appear as "Stock in" and detail fixes as "Item edited".
+Daily use: **Add item** for every supplier delivery (new items, or more pieces of an existing item, at the new price if it changed), **Transfer out** when sending to a shop (then **Print A4** for the transfer note that travels with the goods), **Receive back** when a shop sends items back, **Adjust → Count** after a stock count, **Adjust → Item details** to fix a typo or change a price without a delivery. In History, supplier deliveries appear as "Stock in" and detail fixes as "Item edited".
+
+**A4 transfer note.** After **Confirm transfer**, tap **Print A4** (or later: History → the transfer → **Print A4**). The note shows the transfer number, date, the shop, the note, each item (code, color, description, quantity, selling price, value), the total pieces and total value, and lines to sign for "Sent by" and "Received by". Cost prices are never on it. On the iPad the print screen offers **Print** (AirPrint printer) or, via the share button, **Save to Files** as a PDF named after the transfer. A voided transfer has no Print button.
 
 ---
 
@@ -257,7 +263,7 @@ Use a **test** Supabase project (free accounts can have two), or do this **befor
 ## 8. Updating the app later
 
 - **Code changes:** push to GitHub (`main` branch). Netlify rebuilds and deploys automatically in 1–2 minutes. On the iPad, close and reopen the app to get the new version.
-- **Database changes:** add a new numbered file in `supabase/migrations/` (use the next free number; after `0008_client_ref_one_use.sql` that is `0009_….sql`) and run it once in the SQL Editor. Never edit or re-run old migrations on the live database without a backup.
+- **Database changes:** add a new numbered file in `supabase/migrations/` (use the next free number; after `0009_screen_pin.sql` that is `0010_….sql`) and run it once in the SQL Editor. Never edit or re-run old migrations on the live database without a backup.
 
 ---
 

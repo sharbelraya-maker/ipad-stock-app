@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { run } from './errors';
+import type { PinLockMode, PinResult, PinSettings } from './pin';
 import type {
   FilterOptions, Item, ItemMovementRow, ItemSort, MovementDetail, MovementListRow, MovementType, Shop, StockTotals,
 } from './types';
@@ -249,7 +250,7 @@ export async function getMovement(id: string): Promise<MovementDetail | null> {
     supabase
       .from('movements')
       .select(
-        'id, number, type, shop_id, date, note, line_count, total_qty, total_cost, total_selling, voided_at, void_reason, created_at, changes, shops(name), movement_lines(id, item_id, quantity, counted_qty, qty_before, qty_after, cost_price, selling_price, items(code, color))',
+        'id, number, type, shop_id, date, note, line_count, total_qty, total_cost, total_selling, voided_at, void_reason, created_at, changes, shops(name), movement_lines(id, item_id, quantity, counted_qty, qty_before, qty_after, cost_price, selling_price, items(code, color, description))',
       )
       .eq('id', id)
       .maybeSingle(),
@@ -344,4 +345,29 @@ export async function integrityIssues() {
 /** Small real query used to check the database is reachable. */
 export async function ping(): Promise<void> {
   await run(supabase.from('shops').select('id').limit(1));
+}
+
+// ---------------- Screen PIN (migration 0009) ----------------
+export async function getPinSettings(): Promise<PinSettings> {
+  const r = (await run(supabase.rpc('pin_settings'))) as PinSettings | null;
+  return {
+    has_pin: !!r?.has_pin,
+    lock_mode: r?.lock_mode === 'idle' ? 'idle' : 'every_time',
+    idle_minutes: Number(r?.idle_minutes) || 5,
+  };
+}
+
+export async function verifyPin(pin: string): Promise<PinResult> {
+  return (await run(supabase.rpc('verify_pin', { p_pin: pin }))) as PinResult;
+}
+
+/** Set, change or remove (next = '') the PIN. `current` is needed once a PIN is set. */
+export async function setPin(current: string, next: string): Promise<PinResult> {
+  return (await run(supabase.rpc('set_pin', { p_current: current || null, p_new: next || null }))) as PinResult;
+}
+
+export async function setPinLock(current: string, mode: PinLockMode, idleMinutes: number): Promise<PinResult> {
+  return (await run(
+    supabase.rpc('set_pin_lock', { p_current: current || null, p_mode: mode, p_idle_minutes: idleMinutes }),
+  )) as PinResult;
 }

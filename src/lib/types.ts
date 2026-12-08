@@ -53,7 +53,7 @@ export interface MovementLine {
   qty_after: number;
   cost_price: number;
   selling_price: number;
-  items: Pick<Item, 'code' | 'color'> | null;
+  items: (Pick<Item, 'code' | 'color'> & { description?: string }) | null;
 }
 
 export interface MovementDetail {

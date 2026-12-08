@@ -4,7 +4,7 @@
 
 | What | Command | Notes |
 |------|---------|-------|
-| SQL | `npm run test:sql` | `scripts/test-sql.mjs` (runner + core checks) and `tests/sql/*.mjs` (one file per area, shared helpers in `harness.mjs`): runs every migration `0001` to `0008` in order (each twice) + seed on in-memory Postgres (PGlite). Prints `N passed, 0 failed, K known findings`; a `KNOWN F-xx` line is a recorded app finding and does not fail the run |
+| SQL | `npm run test:sql` | `scripts/test-sql.mjs` (runner + core checks) and `tests/sql/*.mjs` (one file per area, shared helpers in `harness.mjs`): runs every migration `0001` to `0009` in order (each twice) + seed on in-memory Postgres (PGlite). Prints `N passed, 0 failed, K known findings`; a `KNOWN F-xx` line is a recorded app finding and does not fail the run |
 | Types | `npm run lint` | `tsc --noEmit`; also type-checks `tests/` and the configs |
 | Unit | `npm run test:unit` (`npx vitest run`) | Vitest, `tests/unit/**/*.test.ts`, pure logic in `src/lib` |
 | E2E | `npm run test:e2e` (`npx playwright test`) | Playwright, WebKit "iPad (gen 7)" in portrait and landscape. Starts `node scripts/demo-server.mjs --build --port 8787` (or reuses a running one locally). Another port: `E2E_PORT=8788 npx playwright test` (see below) |
@@ -17,6 +17,8 @@ npm run test:sql && npm run lint && npx vitest run && npx playwright test
 ```
 
 First-time setup: `npm ci`, then `npx playwright install webkit`.
+
+Screen PIN and A4 note: `tests/sql/pin.mjs` (migration `0009_screen_pin.sql`) (hash, wrong-try lock, lock mode, owner scoping), `tests/unit/pin.test.ts` and `tests/unit/deliveryNote.test.ts` (pure rules), `tests/e2e/pin.spec.ts` and `tests/e2e/print.spec.ts`. The E2E PIN tests answer the PIN calls in the browser (`tests/e2e/helpers/pin.ts`) because a real PIN on the shared demo user would lock the other tests running in parallel; `window.print` is replaced by a recorder and the note is checked with `emulateMedia({ media: 'print' })`.
 
 E2E port: set `E2E_PORT` (default `8787`) to run against a demo server on another port, e.g. two worktrees side by side. It moves both the webServer and baseURL in `playwright.config.ts` and the helpers' direct API calls in `tests/e2e/helpers/db.ts`, which both read it from `tests/e2e/helpers/env.ts`. No file edits or local config needed.
 

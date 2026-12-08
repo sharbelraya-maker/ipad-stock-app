@@ -18,13 +18,13 @@ await db.exec(`
 `);
 
 // Migrations in order; each must be safe to run twice.
-for (const file of ['0001_init.sql', '0002_import_validation.sql', '0003_transfer_out_active_shop.sql', '0004_supplier_retry_reply.sql', '0005_create_movement_no_item_edit.sql', '0006_no_nan_prices.sql', '0007_movement_total_limit.sql', '0008_client_ref_one_use.sql']) {
+for (const file of ['0001_init.sql', '0002_import_validation.sql', '0003_transfer_out_active_shop.sql', '0004_supplier_retry_reply.sql', '0005_create_movement_no_item_edit.sql', '0006_no_nan_prices.sql', '0007_movement_total_limit.sql', '0008_client_ref_one_use.sql', '0009_screen_pin.sql']) {
   const sql = readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8');
   await db.exec(sql);
   await db.exec(sql);
 }
 await db.exec(`grant usage on schema extensions to authenticated;`);
-console.log('Migrations 0001 to 0008 ran twice without errors.');
+console.log('Migrations 0001 to 0009 ran twice without errors.');
 
 // --- Items and opening stock -------------------------------------------------
 console.log('\nItems');
@@ -170,7 +170,7 @@ ok(a.qty_on_hand === 20 && a.cost_price === '11.00', 'R6: import add mode matche
 ok((await as(USER_A, `select * from public.stock_integrity_issues()`)).length === 0, 'R2: integrity check still clean after imports');
 
 // --- Area files (tests/sql/*.mjs): each creates its own items and shops, so they don't depend on the data above ---
-for (const area of ['voids', 'import', 'idempotency', 'security', 'shops', 'dates', 'search', 'rules']) {
+for (const area of ['voids', 'import', 'idempotency', 'security', 'shops', 'dates', 'search', 'rules', 'pin']) {
   await (await import(`../tests/sql/${area}.mjs`)).run();
 }
 

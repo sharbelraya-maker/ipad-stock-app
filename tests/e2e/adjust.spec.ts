@@ -116,7 +116,8 @@ test.describe('Adjust: Count', () => {
     await openCount(page);
     await addToList(page, item);
     await page.getByLabel('Reason').fill('Stock count');
-    await review(page).click(); // the count is still empty
+    await counted(page, item.label).fill(''); // the count starts at the stock; empty it
+    await review(page).click(); // the count is empty
     await expect(toast(page, 'Enter the counted quantity')).toBeVisible();
     await expect(page.getByRole('heading', { name: /^Review/ })).toHaveCount(0);
 
@@ -133,6 +134,70 @@ test.describe('Adjust: Count', () => {
     // nothing saved yet
     expect((await dbItemById(item.id)).qty_on_hand).toBe(17);
     expect(await dbLines(item.id)).toHaveLength(1); // only the opening stock-in
+  });
+
+  test('the count starts at the stock on hand; − / + change it by one and show before → after', async ({ page }) => {
+    const item = await createItem({ qty: 12 });
+    await openCount(page);
+    await addToList(page, item);
+    const row = page.getByRole('listitem').filter({ hasText: item.label });
+    await expect(counted(page, item.label)).toHaveValue('12');
+    await expect(row).toContainText('no change');
+    await expect(row).toContainText('12 → 12');
+
+    await page.getByRole('button', { name: `Increase Counted quantity for ${item.label}`, exact: true }).click();
+    await expect(counted(page, item.label)).toHaveValue('13');
+    await expect(row).toContainText('+1');
+    await expect(row).toContainText('12 → 13');
+
+    const minus = page.getByRole('button', { name: `Decrease Counted quantity for ${item.label}`, exact: true });
+    await minus.click();
+    await minus.click();
+    await expect(counted(page, item.label)).toHaveValue('11');
+    await expect(row).toContainText('-1');
+    await expect(row).toContainText('12 → 11');
+
+    await page.getByLabel('Reason').fill('Found 1 damaged');
+    await review(page).click();
+    await expect(page.getByRole('heading', { name: 'Review: adjust' })).toBeVisible();
+    await page.getByRole('button', { name: 'Apply adjustment' }).click();
+    await expect(toast(page, 'Adjustment saved')).toBeVisible();
+    const adj = (await dbLines(item.id))[1];
+    expect([adj.quantity, adj.counted_qty, adj.qty_before, adj.qty_after]).toEqual([-1, 11, 12, 11]);
+    expect((await dbItemById(item.id)).qty_on_hand).toBe(11);
+    await expectConsistent(item.id);
+  });
+
+  test('tapping the count selects it, so typing replaces the number instead of adding digits', async ({ page }) => {
+    const item = await createItem({ qty: 12 });
+    await openCount(page);
+    await addToList(page, item);
+    await counted(page, item.label).click();
+    await page.keyboard.type('13');
+    await expect(counted(page, item.label)).toHaveValue('13');
+    await expect(page.getByRole('listitem').filter({ hasText: item.label })).toContainText('+1');
+  });
+
+  test('an emptied count says "Type the count" instead of a difference, and − / + start again from the stock', async ({ page }) => {
+    const item = await createItem({ qty: 12 });
+    await openCount(page);
+    await addToList(page, item);
+    const row = page.getByRole('listitem').filter({ hasText: item.label });
+    await counted(page, item.label).fill('');
+    await expect(row).toContainText('Type the count');
+    await expect(row).not.toContainText('-12');
+    await page.getByRole('button', { name: `Increase Counted quantity for ${item.label}`, exact: true }).click();
+    await expect(counted(page, item.label)).toHaveValue('13');
+  });
+
+  test('the − button stops at 0', async ({ page }) => {
+    const item = await createItem({ qty: 1 });
+    await openCount(page);
+    await addToList(page, item);
+    const minus = page.getByRole('button', { name: `Decrease Counted quantity for ${item.label}`, exact: true });
+    await minus.click();
+    await minus.click();
+    await expect(counted(page, item.label)).toHaveValue('0');
   });
 
   test('counting 0 sets the stock to 0 (never below)', async ({ page }) => {

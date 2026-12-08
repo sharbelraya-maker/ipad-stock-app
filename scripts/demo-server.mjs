@@ -15,6 +15,7 @@ import { extname, join, normalize } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 
 const args = process.argv.slice(2);
 const PORT = Number(args[args.indexOf('--port') + 1]) || 8787;
@@ -36,7 +37,7 @@ if (args.includes('--build')) {
 }
 
 // ---------------- Database ----------------
-const db = new PGlite({ extensions: { pg_trgm } });
+const db = new PGlite({ extensions: { pg_trgm, pgcrypto } });
 await db.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   create schema auth;
@@ -47,7 +48,7 @@ await db.exec(`
   grant execute on function auth.uid() to anon, authenticated, service_role;
   insert into auth.users values ('${DEMO_USER.id}', '${DEMO_USER.email}');
 `);
-for (const file of ['0001_init.sql', '0002_import_validation.sql', '0003_transfer_out_active_shop.sql', '0004_supplier_retry_reply.sql', '0005_create_movement_no_item_edit.sql', '0006_no_nan_prices.sql', '0007_movement_total_limit.sql', '0008_client_ref_one_use.sql']) await db.exec(readFileSync(new URL(`supabase/migrations/${file}`, ROOT), 'utf8'));
+for (const file of ['0001_init.sql', '0002_import_validation.sql', '0003_transfer_out_active_shop.sql', '0004_supplier_retry_reply.sql', '0005_create_movement_no_item_edit.sql', '0006_no_nan_prices.sql', '0007_movement_total_limit.sql', '0008_client_ref_one_use.sql', '0009_screen_pin.sql']) await db.exec(readFileSync(new URL(`supabase/migrations/${file}`, ROOT), 'utf8'));
 await db.exec(`grant usage on schema extensions to authenticated, service_role;
   grant all on all tables in schema public to service_role;
   grant all on all sequences in schema public to service_role;
